@@ -10,6 +10,16 @@
 var API = "/api";
 var ICE = { iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }, { urls: "stun:stun.cloudflare.com:3478" }] };
 var PING_MS = 4000, DEAD_MS = 13000;
+var NEED_RELAY = "NEED_RELAY";
+/* Puente TURN: SOLO si la conexión directa falla. Las credenciales duran 2 h y se reutilizan. */
+var relayCache = null;
+function relayIce() {
+  if (relayCache && relayCache.exp > Date.now()) return relayCache.p;
+  var p = api("sala_ice").then(function (r) { if (!r.ok) { relayCache = null; throw new Error(r.error || "No se pudo usar la conexión alternativa"); } return { iceServers: ICE.iceServers.concat(r.iceServers) }; });
+  relayCache = { p: p, exp: Date.now() + 100 * 60 * 1000 };
+  p.catch(function () { relayCache = null; });
+  return p;
+}
 
 function creds() {
   try { return { un: sessionStorage.getItem(["js", "_u", "serna", "me"].join("")), st: sessionStorage.getItem(["js", "_ses", "sion", "_tok", "en"].join("")) }; }
@@ -77,7 +87,9 @@ Room.prototype._onOffer = async function (from, data) {
   if (!offer || !offer.sdp || !/^[a-z0-9_]{1,20}$/.test(from)) return;
   if (Object.keys(this.peers).length > this.max + 2 && !this.peers[from]) return;   // anti-abuso
   if (this.peers[from]) this._dropPeer(from, true);
-  var pc = new RTCPeerConnection(ICE), peer = { pc: pc, rel: null, unrel: null, last: Date.now(), rtt: 0, joined: false };
+  var conf = ICE;
+  if (offer.relay) { try { conf = await relayIce(); } catch (e) { console.warn("[net] relay host", e && e.message); } }
+  var pc = new RTCPeerConnection(conf), peer = { pc: pc, rel: null, unrel: null, last: Date.now(), rtt: 0, joined: false };
   this.peers[from] = peer;
   pc.ondatachannel = function (e) {
     var ch = e.channel;
@@ -94,7 +106,7 @@ Room.prototype._onOffer = async function (from, data) {
   await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
   var ans = await pc.createAnswer();
   await pc.setLocalDescription(ans);
-  await gather(pc, 2500);
+  await gather(pc, offer.relay ? 5000 : 2500);
   await api("sala_senal", { codigo: this.code, to: from, tipo: "answer", data: JSON.stringify({ type: pc.localDescription.type, sdp: pc.localDescription.sdp }) });
 };
 Room.prototype._hostIn = function (from, d) { if (this.onHostMsg) { try { this.onHostMsg(from, d); } catch (e) { console.error("[net] onHostMsg", e); } } };
@@ -198,14 +210,25 @@ Room.join = async function (code, setup) {
   var room = new Room(false, code, creds().un);
   room.juego = r.juego; room.max = r.max; room.hostUser = r.host;
   if (setup) setup(room);   // los handlers se enganchan ANTES de conectar: así no se pierde ningún mensaje inicial
-  await room._connect();
+  await room._connectAny();
   room._pingWatch();
   return room;
 };
-Room.prototype._connect = async function () {
+Room.prototype._connectAny = async function () {
+  if (!this._relay) {
+    try { return await this._connect(false); }
+    catch (e) { if (e.message !== NEED_RELAY) throw e; }
+    this._relay = true; this._emit("status", "relay");
+  }
+  try { return await this._connect(true); }
+  catch (e2) { if (e2.message === NEED_RELAY) throw new Error("No se pudo conectar con el host, ni directo ni por la conexión alternativa. Probá de nuevo en un rato."); throw e2; }
+};
+Room.prototype._connect = async function (relay) {
   var self = this, gen = ++this._gen;
   if (this.link) { try { this.link.pc.close(); } catch (e) {} this.link = null; }
-  var pc = new RTCPeerConnection(ICE), link = { pc: pc, rel: null, unrel: null, last: Date.now() };
+  var conf = relay ? await relayIce() : ICE;
+  if (!relay && window.__netTest && window.__netTest.failDirect) conf = { iceServers: [] , iceTransportPolicy: "relay" };   // solo para pruebas automáticas
+  var pc = new RTCPeerConnection(conf), link = { pc: pc, rel: null, unrel: null, last: Date.now() };
   this.link = link;
   link.rel = pc.createDataChannel("r", { ordered: true });
   link.unrel = pc.createDataChannel("u", { ordered: false, maxRetransmits: 0 });
@@ -214,8 +237,8 @@ Room.prototype._connect = async function () {
   link.unrel.onmessage = function (m) { var o = safeParse(m.data); if (o && o.t === "g") { link.last = Date.now(); self._emit("msg", o.d); } };
   link.rel.onclose = function () { if (self._gen === gen && !self._closed && !self._leaving) self._lost("Se cortó la conexión"); };
   await pc.setLocalDescription(await pc.createOffer());
-  await gather(pc, 2500);
-  var s = await api("sala_senal", { codigo: this.code, to: this.hostUser, tipo: "offer", data: JSON.stringify({ type: pc.localDescription.type, sdp: pc.localDescription.sdp }) });
+  await gather(pc, relay ? 5000 : 2500);
+  var s = await api("sala_senal", { codigo: this.code, to: this.hostUser, tipo: "offer", data: JSON.stringify({ type: pc.localDescription.type, sdp: pc.localDescription.sdp, relay: !!relay }) });
   if (!s.ok) throw new Error(s.error || "No se pudo avisar al host");
   var ans = null, t0 = Date.now();
   while (!ans && Date.now() - t0 < 30000) {
@@ -226,8 +249,8 @@ Room.prototype._connect = async function () {
   if (!ans) throw new Error("El host no respondió. ¿Sigue en la sala?");
   await pc.setRemoteDescription({ type: "answer", sdp: ans.sdp });
   t0 = Date.now();
-  while (link.rel.readyState !== "open" && Date.now() - t0 < 15000) { if (pc.connectionState === "failed") break; await sleep(100); }
-  if (link.rel.readyState !== "open") throw new Error("No se pudo conectar directo con el host (tu red o la suya lo bloquea). Probá con otra red.");
+  while (link.rel.readyState !== "open" && Date.now() - t0 < (relay ? 15000 : 9000)) { if (pc.connectionState === "failed") break; await sleep(100); }
+  if (link.rel.readyState !== "open") { try { pc.close(); } catch (e) {} if (this.link === link) this.link = null; throw new Error(NEED_RELAY); }
   dcSend(link.rel, { t: "hi" });
   t0 = Date.now();
   while (!welcomed && !denied && Date.now() - t0 < 10000) await sleep(80);
@@ -255,7 +278,7 @@ Room.prototype._lost = async function (why) {
   if (this._closed || this._reconnecting) return;
   this._reconnecting = true; this._emit("status", "reconnecting", why);
   for (var i = 0; i < 4 && !this._closed; i++) {
-    try { await this._connect(); this._reconnecting = false; this._emit("status", "ok"); return; }
+    try { await this._connectAny(); this._reconnecting = false; this._emit("status", "ok"); return; }
     catch (e) { if (/llena|empez/.test(e.message)) break; await sleep(1500 * (i + 1)); }
   }
   this._reconnecting = false; this._finish("No se pudo reconectar con el host");

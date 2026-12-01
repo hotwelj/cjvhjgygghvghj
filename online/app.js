@@ -173,7 +173,7 @@ function setRoom(r) {
   r.on("chat", onChat);
   r.on("closed", function (why) { cleanup(); toast(why || "La sala se cerró"); });
   r.on("warn", function (m) { toast(m); });
-  r.on("status", function (s, why) { $("banner").classList.toggle("on-hidden", s === "ok"); if (s !== "ok") $("banner").textContent = "Reconectando con el host… " + (why || ""); else toast("¡Reconectado!"); });
+  r.on("status", function (s, why) { if (s === "relay") { $("join-hint").textContent = "La conexión directa no anduvo: probando la conexión alternativa… (unos segundos más)"; return; } $("banner").classList.toggle("on-hidden", s === "ok"); if (s !== "ok") $("banner").textContent = "Reconectando con el host… " + (why || ""); else toast("¡Reconectado!"); });
   r.on("start", function (opts, seats, rejoin) { startGame(opts, seats, rejoin); });
   r.on("end", function () { stopGame(); enterLobby(); });
   r.on("msg", function (d) { if (d && d.k === "chatno") { toast(d.why); return; } if (!view) { (queue = queue || []).push(d); return; } if (view.recv) { try { view.recv(d); } catch (e) { console.error("[view]", e); } } });
@@ -252,7 +252,7 @@ function loadScript(src) {
 function startGame(opts, seats, rejoin) {
   if (!room) return; if ((game || starting) && rejoin) return; if (starting) return;
   var r = room, c = byId(r.juego); starting = true; queue = queue || [];
-  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "3"));
+  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "4"));
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id];
     if (!G) throw new Error("Juego no disponible");
