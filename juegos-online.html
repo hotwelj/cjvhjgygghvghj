@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juegos online · Juegos Sort</title>
+<meta name="description" content="Jugá truco, generala, batalla naval y más con tus amigos, sin descargar nada. Creá una sala y pasales el código.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.imgur.com; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="same-origin">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="online/online.css?v=3">
+</head>
+<body class="on-body">
+<div class="header">
+  <div class="header-left">
+    <div class="logo"><a href="index.html" aria-label="Inicio"><img src="https://i.imgur.com/b2VC5I9.png" alt="Juegos Sort" height="34"></a></div>
+    <nav class="nav" aria-label="Principal">
+      <a href="index.html">Home</a>
+      <a href="sugerencias.html">Sugerencias</a>
+      <a href="juegos-online.html" class="active" aria-current="page">Juegos online</a>
+    </nav>
+  </div>
+  <div class="header-right">
+    <span id="session-label" style="font-size:13px;font-weight:700;opacity:.9"></span>
+    <button id="header-theme-btn" type="button" title="Cambiar tema" aria-label="Cambiar tema"></button>
+  </div>
+</div>
+
+<main class="on-main" id="main">
+  <div id="banner" class="on-banner on-hidden" role="status"></div>
+
+  <!-- INICIO -->
+  <section id="v-home">
+    <div class="on-hero">
+      <span class="on-badge"><i></i> Multijugador · sin descargar nada</span>
+      <h1>Juegos online</h1>
+      <p>Creá una sala, pasale el código a tu amigo y a jugar. La partida corre directo entre ustedes: sin esperas ni servidores de por medio.</p>
+    </div>
+
+    <div id="home-login" class="on-login on-hidden">
+      <h2>Iniciá sesión para jugar</h2>
+      <p>Usás tu mismo usuario de Juegos Sort: así tus amigos te ven con tu nombre.</p>
+      <form id="lg-form" autocomplete="on">
+        <input id="lg-user" type="text" placeholder="Usuario" autocomplete="username" maxlength="20" aria-label="Usuario">
+        <input id="lg-pass" type="password" placeholder="Contraseña" autocomplete="current-password" maxlength="100" aria-label="Contraseña">
+        <p id="lg-err" class="on-err" role="alert"></p>
+        <button id="lg-btn" class="on-btn" type="submit">Entrar</button>
+      </form>
+    </div>
+
+    <div id="home-main" class="on-hidden">
+      <form id="join-form" class="on-join" autocomplete="off">
+        <label for="join-code">¿Tenés un código de sala?<small id="join-hint">Pedile el código de 5 letras al host.</small></label>
+        <input id="join-code" class="on-codeinput" type="text" inputmode="text" maxlength="5" placeholder="•••••" autocapitalize="characters" spellcheck="false" aria-describedby="join-err">
+        <button id="join-btn" class="on-btn green" type="submit">Entrar</button>
+        <p id="join-err" class="on-err" role="alert" style="flex-basis:100%;margin:0"></p>
+      </form>
+      <h2 class="on-h2">Elegí un juego para crear una sala</h2>
+      <div id="grid" class="on-grid"></div>
+    </div>
+  </section>
+
+  <!-- LOBBY -->
+  <section id="v-lobby" class="on-hidden">
+    <div class="on-lobby">
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <div class="on-panel on-codebox">
+          <div class="lab">Código de sala · <span id="lb-title"></span></div>
+          <div id="lb-code" class="on-code" aria-live="polite"></div>
+          <div id="lb-sub" style="color:var(--text-muted);font-size:13px;font-weight:700;margin-bottom:12px"></div>
+          <div class="row"><button id="lb-copy" class="on-btn small" type="button">Copiar código</button><button id="lb-link" class="on-btn small ghost" type="button">Copiar link</button><button id="lb-howto" class="on-btn small ghost" type="button">¿Cómo se juega?</button></div>
+        </div>
+        <div class="on-panel">
+          <h2 class="on-h2">Jugadores</h2>
+          <ul id="lb-players" class="on-players"></ul>
+          <div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">
+            <button id="lb-start" class="on-btn green on-hidden" type="button" style="flex:1">Empezar partida</button>
+            <button id="lb-leave" class="on-btn ghost" type="button">Salir de la sala</button>
+          </div>
+          <p id="lb-wait" class="on-wait" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="on-panel on-chat">
+        <h2 class="on-h2">Chat de la sala</h2>
+        <div id="log" class="on-log" aria-live="polite"></div>
+        <form id="chat-form" class="on-chatrow" autocomplete="off"><input id="chat-in" type="text" maxlength="140" placeholder="Escribí algo…" aria-label="Mensaje"><button class="on-btn small" type="submit">Enviar</button></form>
+      </div>
+    </div>
+  </section>
+
+  <!-- PARTIDA -->
+  <section id="v-game" class="on-hidden">
+    <div class="on-bar">
+      <span id="bar-title" class="t"></span><span id="bar-code" class="c"></span>
+      <span id="bar-players" style="font-size:12px;color:var(--text-muted);font-weight:700"></span>
+      <span class="sp"></span>
+      <button id="bar-howto" type="button">Reglas</button>
+      <button id="bar-mute" type="button" aria-label="Silenciar">🔊</button>
+      <button id="bar-leave" type="button">Salir</button>
+    </div>
+    <div class="on-gamegrid">
+      <div id="on-gameroot"></div>
+      <aside id="g-chat" class="on-panel on-gchat" aria-label="Chat de la partida">
+        <button id="gchat-toggle" class="on-gchat-h" type="button" aria-expanded="true" aria-controls="gchat-body"><span>Chat de la partida</span><span id="gchat-badge" class="on-badge2 on-hidden">0</span><span class="ar" aria-hidden="true">▾</span></button>
+        <div id="gchat-body" class="on-gchat-b">
+          <div id="glog" class="on-log" aria-live="polite"></div>
+          <form id="gchat-form" class="on-chatrow" autocomplete="off"><input id="gchat-in" type="text" maxlength="140" placeholder="Escribí algo…" aria-label="Mensaje en la partida"><button class="on-btn small" type="submit">Enviar</button></form>
+          <p id="gchat-lock" class="on-gchat-lock on-hidden" aria-live="polite"></p>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div id="bubbles" class="on-bubbles on-hidden" aria-live="polite"></div>
+<div id="quick" class="on-quick on-hidden">
+  <div id="quick-pop" class="pop on-hidden" role="menu" aria-label="Frases rápidas"></div>
+  <button id="quick-fab" class="fab" type="button" aria-label="Frases rápidas" aria-expanded="false" aria-haspopup="true">💬</button>
+</div>
+
+<script src="online/net.js?v=3"></script>
+<script src="online/catalog.js?v=3"></script>
+<script src="online/cartas.js?v=3"></script>
+<script src="online/app.js?v=3"></script>
+</body>
+</html>

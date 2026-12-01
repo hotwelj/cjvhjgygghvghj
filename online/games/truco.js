@@ -1,0 +1,445 @@
+/* Truco argentino — 1 contra 1 y 2 contra 2 (mazo español de 40 cartas).
+   Parte A: motor de reglas (puro, sin DOM) + Host. Parte B: vista. */
+(function (root) {
+"use strict";
+
+/* ═════════ Cartas ═════════ */
+var RK = { "1e": 14, "1b": 13, "7e": 12, "7o": 11 };
+function rank(c) {
+  if (RK[c]) return RK[c];
+  var n = +c.slice(0, -1);
+  if (n === 3) return 10; if (n === 2) return 9; if (n === 1) return 8;
+  if (n === 12) return 7; if (n === 11) return 6; if (n === 10) return 5; if (n === 7) return 4;
+  return n - 3;                                   // 6→3, 5→2, 4→1
+}
+function num(c) { return +c.slice(0, -1); }
+function suit(c) { return c.slice(-1); }
+function envVal(c) { var n = num(c); return n >= 10 ? 0 : n; }
+function envido(hand) {                            // tanto de envido de 3 cartas
+  var best = 0, by = {}, i;
+  for (i = 0; i < hand.length; i++) { var s = suit(hand[i]); (by[s] = by[s] || []).push(envVal(hand[i])); best = Math.max(best, envVal(hand[i])); }
+  for (var k in by) if (by[k].length >= 2) { var v = by[k].sort(function (a, b) { return b - a; }); best = Math.max(best, 20 + v[0] + v[1]); }
+  return best;
+}
+function florVal(hand) { if (hand.length !== 3 || suit(hand[0]) !== suit(hand[1]) || suit(hand[1]) !== suit(hand[2])) return 0; return 20 + envVal(hand[0]) + envVal(hand[1]) + envVal(hand[2]); }
+function deck() { var d = [], s = ["o", "c", "e", "b"], n = [1, 2, 3, 4, 5, 6, 7, 10, 11, 12]; for (var i = 0; i < 4; i++) for (var j = 0; j < 10; j++) d.push(n[j] + s[i]); return d; }
+function defRng() {
+  if (root.crypto && root.crypto.getRandomValues) { var a = new Uint32Array(1); root.crypto.getRandomValues(a); return a[0] / 4294967296; }
+  return Math.random();
+}
+/* quién gana la mano según las bazas (res: 0/1 por equipo, "p" parda) */
+function handWinner(res, manoTeam) {
+  var w = [0, 0], i; for (i = 0; i < res.length; i++) if (res[i] !== "p") w[res[i]]++;
+  if (w[0] >= 2) return 0; if (w[1] >= 2) return 1;
+  if (res.length === 2) { if (res[0] === "p" && res[1] !== "p") return res[1]; if (res[0] !== "p" && res[1] === "p") return res[0]; }
+  if (res.length === 3) { if (res[2] !== "p") return res[2]; if (res[0] !== "p") return res[0]; return manoTeam; }
+  return null;
+}
+var TRUCO = { 2: "Truco", 3: "Retruco", 4: "Vale cuatro" };
+var ENV = { envido: "Envido", real: "Real envido", falta: "Falta envido" };
+function envNext(chain) {                          // qué se puede cantar a continuación
+  if (!chain.length) return ["envido", "real", "falta"];
+  var last = chain[chain.length - 1], e = chain.filter(function (x) { return x === "envido"; }).length;
+  if (last === "envido") return e < 2 ? ["envido", "real", "falta"] : ["real", "falta"];
+  if (last === "real") return ["falta"];
+  return [];
+}
+
+/* ═════════ Motor ═════════ */
+function Mesa(n, target, flor, rng) {
+  this.n = n; this.target = target; this.flor = !!flor; this.rng = rng || defRng;
+  this.score = [0, 0]; this.mano = Math.floor(this.rng() * n) % n; this.hid = 0; this.over = null; this.log = []; this.evs = []; this.phase = "idle"; this.summary = null;
+}
+Mesa.prototype.team = function (s) { return s % 2; };
+Mesa.prototype.say = function (seat, t) { this.evs.push({ k: "say", seat: seat, t: t }); };
+Mesa.prototype.note = function (t) { this.log.push(t); if (this.log.length > 40) this.log.shift(); this.evs.push({ k: "log", t: t }); };
+Mesa.prototype.deal = function () {
+  var d = deck(), i, j;
+  for (i = d.length - 1; i > 0; i--) { j = Math.floor(this.rng() * (i + 1)); var t = d[i]; d[i] = d[j]; d[j] = t; }
+  this.hid++; this.hands = []; this.orig = [];
+  for (i = 0; i < this.n; i++) { var h = d.splice(0, 3); this.hands.push(h.slice()); this.orig.push(h.slice()); }
+  this.cur = []; this.tricks = []; this.res = []; this.lvl = 1; this.can = null; this.pend = null; this.hold = null; this.envDone = false;
+  this.phase = "play"; this.summary = null; this.turn = this.mano; this.lead = this.mano; this.evs = [{ k: "deal" }];
+  if (this.flor) this.resolveFlor();
+};
+Mesa.prototype.resolveFlor = function () {
+  var fl = [0, 0], who = [[], []], s;
+  for (s = 0; s < this.n; s++) { var v = florVal(this.orig[s]); if (v) { who[s % 2].push(s); fl[s % 2] = Math.max(fl[s % 2], v); } }
+  if (!who[0].length && !who[1].length) return;
+  this.envDone = true;                             // con flor en la mesa no se juega envido
+  var w, pts;
+  if (who[0].length && who[1].length) { w = fl[0] === fl[1] ? this.mano % 2 : (fl[0] > fl[1] ? 0 : 1); pts = 6; }
+  else { w = who[0].length ? 0 : 1; pts = 3; }
+  who[0].concat(who[1]).forEach(function (st) { this.say(st, "¡Flor!"); }, this);
+  this.note("Flor: gana " + (w === this.mano % 2 && fl[0] === fl[1] ? "el equipo de la mano" : "el equipo " + (w + 1)) + " (+" + pts + ")");
+  this.evs.push({ k: "flor", w: w, pts: pts, vals: fl });
+  this.addPts(w, pts);
+};
+Mesa.prototype.addPts = function (t, p) {
+  if (this.over || p <= 0) return;
+  this.score[t] += p;
+  if (this.score[t] >= this.target) { this.score[t] = this.target; this.over = { w: t }; this.phase = "over"; this.pend = null; this.hold = null; }
+};
+Mesa.prototype.falta = function () { return Math.max(1, this.target - Math.max(this.score[0], this.score[1])); };
+Mesa.prototype.envPts = function (chain, accepted) {
+  var self = this, sum = function (c) { return c.reduce(function (a, x) { return a + (x === "envido" ? 2 : x === "real" ? 3 : self.falta()); }, 0); };
+  if (accepted) return chain.indexOf("falta") >= 0 ? this.falta() : sum(chain);
+  return chain.length === 1 ? 1 : sum(chain.slice(0, -1));
+};
+Mesa.prototype.avail = function (seat) {
+  var a = { play: false, env: [], truco: null, quiero: false, noquiero: false, mazo: false }, t = this.team(seat);
+  if (this.phase !== "play") return a;
+  var p = this.pend, first = this.res.length === 0 && !this.envDone;
+  if (!p) {
+    if (this.turn === seat) {
+      a.play = true; a.mazo = true;
+      if (first) a.env = envNext([]);
+      if (this.lvl < 4 && (this.lvl === 1 || this.can === t)) a.truco = this.lvl + 1;
+    }
+  } else if (p.caller !== t) {
+    a.quiero = a.noquiero = true;
+    if (p.type === "envido") a.env = envNext(p.chain);
+    else { if (p.lvl < 4) a.truco = p.lvl + 1; if (first) a.env = envNext([]); }
+  }
+  return a;
+};
+Mesa.prototype.act = function (seat, a) {
+  if (this.phase !== "play" || !a || typeof a.k !== "string" || !(seat >= 0 && seat < this.n)) return { err: "no" };
+  var av = this.avail(seat), t = this.team(seat), p = this.pend;
+  this.evs = [];
+  switch (a.k) {
+    case "play": {
+      if (!av.play || typeof a.c !== "string") return { err: "no" };
+      var idx = this.hands[seat].indexOf(a.c); if (idx < 0) return { err: "no" };
+      this.hands[seat].splice(idx, 1); this.cur.push({ s: seat, c: a.c }); this.evs.push({ k: "card", seat: seat, c: a.c });
+      if (this.cur.length === this.n) this.closeTrick(); else this.turn = (seat + 1) % this.n;
+      return { ok: true };
+    }
+    case "envido": {
+      if (av.env.indexOf(a.t) < 0) return { err: "no" };
+      if (p && p.type === "truco") { this.hold = p; this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat }; }
+      else if (p) { p.chain.push(a.t); p.caller = t; p.seat = seat; }
+      else this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat };
+      this.say(seat, "¡" + ENV[a.t] + "!"); this.note("@" + seat + ": " + ENV[a.t]); return { ok: true };
+    }
+    case "truco": {
+      if (!av.truco) return { err: "no" };
+      if (p && p.type === "truco") { this.lvl = p.lvl; }             // "quiero y subo"
+      this.pend = { type: "truco", lvl: av.truco, caller: t, seat: seat };
+      this.say(seat, "¡" + TRUCO[av.truco] + "!"); this.note("@" + seat + ": " + TRUCO[av.truco]); return { ok: true };
+    }
+    case "quiero": {
+      if (!av.quiero) return { err: "no" };
+      this.say(seat, "¡Quiero!");
+      if (p.type === "envido") { this.resolveEnvido(p); this.afterEnvido(); }
+      else { this.lvl = p.lvl; this.can = t; this.pend = null; this.note(TRUCO[p.lvl] + " querido"); }
+      return { ok: true };
+    }
+    case "noquiero": {
+      if (!av.noquiero) return { err: "no" };
+      this.say(seat, "No quiero");
+      if (p.type === "envido") {
+        var pts = this.envPts(p.chain, false); this.note("No quiso el envido (+" + pts + ")");
+        this.evs.push({ k: "envno", w: p.caller, pts: pts }); this.envDone = true; this.addPts(p.caller, pts); this.afterEnvido();
+      } else this.endHand(p.caller, this.lvl, "No quiso el " + TRUCO[p.lvl].toLowerCase());
+      return { ok: true };
+    }
+    case "mazo": {
+      if (!av.mazo) return { err: "no" };
+      this.say(seat, "Me voy al mazo"); this.endHand(1 - t, this.lvl, "Se fue al mazo"); return { ok: true };
+    }
+  }
+  return { err: "no" };
+};
+Mesa.prototype.afterEnvido = function () {
+  if (this.over) return;
+  this.envDone = true; this.pend = this.hold; this.hold = null;
+};
+Mesa.prototype.resolveEnvido = function (p) {
+  var pts = this.envPts(p.chain, true), rows = [], best = -1, win = null, k, s;
+  for (k = 0; k < this.n; k++) {
+    s = (this.mano + k) % this.n; var v = envido(this.orig[s]);
+    if (v > best) { best = v; win = s; rows.push({ seat: s, v: v }); } else rows.push({ seat: s, v: v, buenas: true });
+  }
+  var wt = this.team(win);
+  this.evs.push({ k: "env", rows: rows, w: wt, pts: pts }); this.note("Envido: gana el equipo " + (wt + 1) + " con " + best + " (+" + pts + ")");
+  this.envDone = true; this.addPts(wt, pts);
+};
+Mesa.prototype.closeTrick = function () {
+  var best = -1, i, c;
+  for (i = 0; i < this.cur.length; i++) best = Math.max(best, rank(this.cur[i].c));
+  var teams = [false, false];
+  for (i = 0; i < this.cur.length; i++) { c = this.cur[i]; if (rank(c.c) === best) teams[this.team(c.s)] = true; }
+  var w, ws;
+  if (teams[0] && teams[1]) { w = "p"; ws = this.mano; }
+  else { w = teams[0] ? 0 : 1; for (i = 0; i < this.cur.length; i++) if (rank(this.cur[i].c) === best) { ws = this.cur[i].s; break; } }
+  this.tricks.push({ cards: this.cur, w: w }); this.res.push(w); this.cur = [];
+  this.evs.push({ k: "trick", w: w, seat: w === "p" ? -1 : ws });
+  var hw = handWinner(this.res, this.team(this.mano));
+  if (hw !== null) { this.endHand(hw, this.lvl, "Ganó la mano", true); return; }
+  this.turn = ws; this.lead = ws;
+};
+Mesa.prototype.endHand = function (team, pts, why, reveal) {
+  var sum = { w: team, pts: pts, why: why };
+  if (reveal) sum.reveal = this.hands.map(function (h) { return h.slice(); });
+  this.pend = null; this.hold = null; this.summary = sum; this.phase = "between";
+  this.note(why + ": +" + pts + " para el equipo " + (team + 1)); this.evs.push({ k: "hand", w: team, pts: pts, why: why });
+  this.addPts(team, pts);
+  if (this.phase === "over") this.summary = sum;
+};
+Mesa.prototype.next = function () { if (this.phase !== "between") return false; this.mano = (this.mano + 1) % this.n; this.deal(); return true; };
+Mesa.prototype.forfeit = function (loserTeam) { this.over = { w: 1 - loserTeam, forfeit: true }; this.phase = "over"; this.pend = null; this.hold = null; };
+Mesa.prototype.view = function (seat) {
+  var p = this.pend;
+  return {
+    k: "s", n: this.n, target: this.target, flor: this.flor, score: this.score.slice(), mano: this.mano, turn: this.turn, phase: this.phase, hid: this.hid,
+    lvl: this.lvl, can: this.can,
+    pend: p ? { type: p.type, chain: p.chain ? p.chain.slice() : null, lvl: p.lvl || 0, caller: p.caller, seat: p.seat } : null, hold: !!this.hold,
+    cur: (this.cur || []).map(function (x) { return { s: x.s, c: x.c }; }),
+    tricks: (this.tricks || []).map(function (t) { return { w: t.w, cards: t.cards.map(function (x) { return { s: x.s, c: x.c }; }) }; }),
+    res: (this.res || []).slice(), counts: (this.hands || []).map(function (h) { return h.length; }),
+    hand: this.hands && this.hands[seat] ? this.hands[seat].slice() : [], av: this.avail(seat),
+    log: this.log.slice(-12), evs: this.evs, summary: this.summary, over: this.over
+  };
+};
+
+/* ═════════ Host ═════════ */
+function Host(api) { this.api = api; this.seats = api.seats; this.paused = null; }
+Host.prototype.start = function () {
+  var o = this.api.opts;
+  this.mesa = new Mesa(this.seats.length, o.puntos === 15 ? 15 : 30, !!o.flor); this.mesa.deal(); this.push();
+};
+Host.prototype.push = function () {
+  var self = this; this.seats.forEach(function (u, i) { var v = self.mesa.view(i); v.paused = self.paused; self.api.send(u, v); });
+  this.mesa.evs = [];
+};
+Host.prototype.onMsg = function (from, d) {
+  if (!d || d.k !== "a" || this.paused || !this.mesa) return;
+  var seat = this.seats.indexOf(from); if (seat < 0) return;
+  var m = this.mesa, r = m.act(seat, d.a); if (!r.ok) { this.api.send(from, { k: "bad" }); return; }
+  var self = this; this.push();
+  if (m.phase === "between") { var h = this.mesa.hid; this.api.timer(function () { if (self.mesa.hid === h && !self.paused && self.mesa.next()) self.push(); else if (self.mesa.hid === h) self.wait = true; }, m.summary && m.summary.reveal ? 4800 : 3800); }
+};
+Host.prototype.onLeave = function (u) {
+  var self = this, m = this.mesa; if (!m || m.phase === "over") return;
+  this.paused = u; this.push();
+  this.api.timer(function () { if (self.paused !== u) return; m.forfeit(self.seats.indexOf(u) % 2); self.paused = null; self.push(); }, 60000);
+};
+Host.prototype.onRejoin = function (u) {
+  var m = this.mesa; if (this.paused === u) this.paused = null;
+  if (m && m.phase === "between" && this.wait) { this.wait = false; m.next(); }
+  this.push();
+};
+
+var core = { rank: rank, envido: envido, florVal: florVal, handWinner: handWinner, deck: deck, Mesa: Mesa, envNext: envNext, TRUCO: TRUCO, ENV: ENV };
+if (typeof module !== "undefined" && module.exports) module.exports = core;
+root.__trucoCore = core; root.__trucoHost = Host;
+})(typeof window !== "undefined" ? window : globalThis);
+/* Parte B: vista del Truco */
+(function () {
+"use strict";
+var C = window.__trucoCore, Host = window.__trucoHost;
+
+var cardSvg = window.SpanishCards.svg, BACK = window.SpanishCards.back, cname = window.SpanishCards.name;
+
+/* ── Vista ── */
+function View(root, api) {
+  var el = api.el, self = this, n = api.seats.length; this.api = api; this.n = n; this.last = null; this.seatsEl = []; this.timers = [];
+  this.mySeat = api.seats.indexOf(api.me); this.ov = null; this.seenHid = 0;
+  var w = el("div", "g-wrap tr"); w.style.position = "relative";
+  this.score = el("div", "tr-score"); this.rows = [0, 1].map(function (t) {
+    var r = el("div", "tr-sc"), lab = el("div", "tr-lab"), bar = el("div", "tr-bar"), fill = el("i"), val = el("b", "tr-val", "0");
+    bar.appendChild(fill); r.appendChild(lab); r.appendChild(bar); r.appendChild(val); self.score.appendChild(r); return { r: r, lab: lab, fill: fill, val: val };
+  });
+  this.chips = el("div", "tr-chips"); this.score.appendChild(this.chips);
+  this.table = el("div", "tr-table n" + n);
+  var names = ["b", "r", "t", "l"];
+  for (var s = 0; s < n; s++) (function (s) {
+    var rel = (s - self.mySeat + n) % n, pos = n === 2 ? (rel === 0 ? "b" : "t") : names[rel];
+    var chip = el("div", "tr-seat p-" + pos), top = el("div", "tr-who"), nm = el("span", "nm", "@" + api.seats[s]), mano = el("em", "tr-mano", "mano");
+    top.appendChild(api.avatar(api.seats[s])); top.appendChild(nm); top.appendChild(mano);
+    var backs = el("div", "tr-backs"), bub = el("div", "tr-bub"); bub.setAttribute("aria-hidden", "true"); chip.appendChild(top); if (pos !== "b") chip.appendChild(backs); chip.appendChild(bub);
+    var pl = el("div", "tr-played p-" + pos); self.table.appendChild(chip); self.table.appendChild(pl);
+    self.seatsEl[s] = { chip: chip, mano: mano, backs: backs, bub: bub, pl: pl, pos: pos };
+  })(s);
+  this.banner = el("div", "tr-banner on-hidden"); this.banner.setAttribute("role", "status"); this.table.appendChild(this.banner);
+  this.lvlEl = el("div", "tr-lvl on-hidden"); this.table.appendChild(this.lvlEl);
+  this.hand = el("div", "tr-hand"); this.hand.setAttribute("aria-label", "Tus cartas");
+  this.status = el("div", "g-status tr-status"); this.status.setAttribute("aria-live", "polite");
+  this.act = el("div", "tr-act");
+  var lg = el("details", "tr-logd"), sm = el("summary", null, "Historial de la mano"); this.logEl = el("ol", "tr-log"); lg.appendChild(sm); lg.appendChild(this.logEl);
+  this.machBtn = el("button", "on-btn ghost small tr-machb", "📖 Machete"); this.machBtn.type = "button"; this.machBtn.setAttribute("aria-expanded", "false"); this.machBtn.setAttribute("aria-controls", "tr-mach");
+  this.mach = this.buildMach(); this.machBtn.onclick = function () { self.toggleMach(); };
+  w.appendChild(this.score); w.appendChild(this.machBtn); w.appendChild(this.mach); w.appendChild(this.table); w.appendChild(this.hand); w.appendChild(this.status); w.appendChild(this.act); w.appendChild(lg);
+  var open = false; try { open = localStorage.getItem("js_truco_mach") === "1"; } catch (e) {} if (open) this.toggleMach(true);
+  this.w = w; root.appendChild(w);
+  this.myTeam = this.mySeat % 2;
+}
+View.prototype.tname = function (t, long) {
+  var a = this.api; if (this.n === 4) return t === this.myTeam ? "Nosotros" : "Ellos";
+  return "@" + a.seats[t] + (t === this.mySeat ? " (vos)" : "");
+};
+View.prototype.later = function (fn, ms) { var self = this, id = setTimeout(function () { var i = self.timers.indexOf(id); if (i > -1) self.timers.splice(i, 1); fn(); }, ms); this.timers.push(id); };
+View.prototype.bubble = function (seat, t) {
+  var s = this.seatsEl[seat]; if (!s) return; var b = this.api.el("div", "tr-say", t); s.bub.innerHTML = ""; s.bub.appendChild(b);
+  this.later(function () { if (b.parentNode) b.remove(); }, 2300);
+};
+View.prototype.showBanner = function (lines, ms) {
+  var el = this.api.el, b = this.banner; b.innerHTML = ""; lines.forEach(function (l) { b.appendChild(el("div", l.c || "", l.t)); }); b.classList.remove("on-hidden");
+  b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";
+  if (ms) { var self = this; clearTimeout(this.bt); this.bt = setTimeout(function () { b.classList.add("on-hidden"); }, ms); this.timers.push(this.bt); }
+};
+View.prototype.buildMach = function () {
+  var el = this.api.el, m = el("div", "tr-mach on-hidden"); m.id = "tr-mach"; m.setAttribute("aria-label", "Machete del truco");
+  var sec = function (t) { var s = el("section", "tr-msec"); s.appendChild(el("h4", null, t)); m.appendChild(s); return s; };
+  var a = sec("Orden de las cartas (de mayor a menor)"), list = el("ol", "tr-rank");
+  [["1e"], ["1b"], ["7e"], ["7o"], ["3o", "3c", "3e", "3b"], ["2o", "2c", "2e", "2b"], ["1c", "1o"], ["12o", "12c", "12e", "12b"], ["11o", "11c", "11e", "11b"], ["10o", "10c", "10e", "10b"], ["7c", "7b"], ["6o", "6c", "6e", "6b"], ["5o", "5c", "5e", "5b"], ["4o", "4c", "4e", "4b"]].forEach(function (g, i) {
+    var li = el("li"); var cs = el("span", "tr-mc"); g.forEach(function (c) { var x = el("span", "tr-mini"); x.innerHTML = cardSvg(c); x.title = cname(c); cs.appendChild(x); }); li.appendChild(cs);
+    li.appendChild(el("span", "tr-ml", i < 4 ? ["Ancho de espada", "Ancho de basto", "Siete de espada", "Siete de oro"][i] : g.length === 4 ? "Todos los " + parseInt(g[0], 10) : g.map(cname).join(" y "))); list.appendChild(li);
+  });
+  a.appendChild(list);
+  var b = sec("Cómo contar el envido");
+  b.appendChild(el("p", null, "Dos cartas del mismo palo: se suman y se agregan 20. Las figuras (10, 11 y 12) valen 0. Si no tenés dos del mismo palo, vale tu carta más alta."));
+  var ex = el("ul", "tr-ex"); [["7e", "6e", "= 33 (la máxima)"], ["12c", "5c", "= 25"], ["11o", "10o", "= 20"], ["7b", "4o", "= 7 (no son del mismo palo)"]].forEach(function (r) { var li = el("li"); [r[0], r[1]].forEach(function (c) { var x = el("span", "tr-mini"); x.innerHTML = cardSvg(c); li.appendChild(x); }); li.appendChild(el("b", null, r[2])); ex.appendChild(li); });
+  b.appendChild(ex); this.myEnv = el("p", "tr-myenv"); b.appendChild(this.myEnv);
+  var c = sec("Cuánto vale cada canto"), tb = el("table", "tr-mt");
+  [["Canto", "Si quieren", "Si no quieren"], ["Envido", "2", "1"], ["Envido + Envido", "4", "2"], ["Real envido", "3", "1"], ["Envido + Real envido", "5", "2"], ["Falta envido", "Lo que le falta al que va ganando", "1 (o lo cantado antes)"], ["Truco", "2", "1"], ["Retruco", "3", "2"], ["Vale cuatro", "4", "3"], ["Flor (si se juega)", "3 (6 si hay dos)", "—"]].forEach(function (r, k) { var tr = el("tr"); r.forEach(function (x) { tr.appendChild(el(k ? "td" : "th", null, x)); }); tb.appendChild(tr); });
+  c.appendChild(tb);
+  c.appendChild(el("p", null, "El envido solo se canta en la primera baza, y se puede cantar arriba de un truco («el envido está primero»). Quien acepta un truco es quien puede subirlo. Parda: si se empata una baza, define la otra; si se empata todo, gana el mano."));
+  return m;
+};
+View.prototype.toggleMach = function (force) {
+  var open = force != null ? force : this.mach.classList.contains("on-hidden"); this.mach.classList.toggle("on-hidden", !open); this.machBtn.setAttribute("aria-expanded", String(open)); this.machBtn.textContent = open ? "📖 Cerrar machete" : "📖 Machete";
+  try { localStorage.setItem("js_truco_mach", open ? "1" : "0"); } catch (e) {}
+};
+View.prototype.wonTxt = function (t, what) {
+  if (this.n === 4) return (t === this.myTeam ? "Ganamos " : "Ganaron ") + what;
+  return t === this.mySeat ? "Ganaste " + what : "@" + this.api.seats[t] + " ganó " + what;
+};
+View.prototype.nm = function (seat) { return "@" + this.api.seats[seat]; };
+View.prototype.fmtLog = function (t) { var s = this.api.seats; return t.replace(/@(\d)/g, function (m, i) { return s[+i] ? "@" + s[+i] : m; }).replace(/equipo (\d)/g, function (m, k) { return this.n === 4 ? (((+k) - 1) === this.myTeam ? "Nosotros" : "Ellos") : "@" + this.api.seats[+k - 1]; }.bind(this)); };
+View.prototype.events = function (d, first) {
+  var api = this.api, self = this, ev = d.evs || [], i, k = 0;
+  for (i = 0; i < ev.length; i++) (function (e) {
+    if (e.k === "deal") { api.sfx("deal"); self.banner.classList.add("on-hidden"); }
+    else if (e.k === "say") { var big = /Truco|Retruco|Vale/.test(e.t); api.sfx(big ? "bell" : "click"); self.bubble(e.seat, e.t); }
+    else if (e.k === "card") api.sfx("place");
+    else if (e.k === "env") {
+      e.rows.forEach(function (r, j) { self.later(function () { self.bubble(r.seat, r.buenas ? "Son buenas" : String(r.v)); api.sfx("tick"); }, 500 + j * 800); });
+      self.later(function () { self.showBanner([{ c: "big", t: self.wonTxt(e.w, "el envido") }, { t: "+" + e.pts + (e.pts === 1 ? " punto" : " puntos") }], 3200); }, 500 + e.rows.length * 800);
+    }
+    else if (e.k === "envno") self.showBanner([{ c: "big", t: "Envido no querido" }, { t: "+" + e.pts + " para " + self.tname(e.w) }], 2600);
+    else if (e.k === "flor") self.showBanner([{ c: "big", t: "¡Flor!" }, { t: "+" + e.pts + " para " + self.tname(e.w) }], 3200);
+    else if (e.k === "hand") self.showBanner([{ c: "big", t: e.why }, { t: self.tname(e.w) + " suma " + e.pts + (e.pts === 1 ? " punto" : " puntos") }], 0);
+  })(ev[i]);
+};
+function btn(el, label, cls, fn, aria) { var b = el("button", "on-btn " + (cls || ""), label); b.type = "button"; if (aria) b.setAttribute("aria-label", aria); b.onclick = fn; return b; }
+View.prototype.renderActions = function (d) {
+  var api = this.api, el = api.el, self = this, a = d.av, box = this.act, p = d.pend; box.innerHTML = "";
+  if (d.phase !== "play" || d.paused) return;
+  function send(x) { return function () { api.act({ k: "a", a: x }); }; }
+  var row = el("div", "tr-row");
+  if (p && (a.quiero || a.env.length || a.truco)) {
+    var who = this.nm(p.seat), what = p.type === "envido" ? p.chain.map(function (c) { return C.ENV[c]; }).join(" + ") : C.TRUCO[p.lvl];
+    box.appendChild(el("div", "tr-ask", who + " cantó: ¡" + what + "!"));
+    if (a.quiero) row.appendChild(btn(el, "Quiero", "green", send({ k: "quiero" })));
+    if (a.noquiero) row.appendChild(btn(el, "No quiero", "red", send({ k: "noquiero" })));
+    a.env.forEach(function (t) { row.appendChild(btn(el, C.ENV[t], "ghost", send({ k: "envido", t: t }))); });
+    if (a.truco) row.appendChild(btn(el, "¡" + C.TRUCO[a.truco] + "!", "gold", send({ k: "truco" }), "Subir a " + C.TRUCO[a.truco]));
+  } else if (p) {
+    box.appendChild(el("div", "tr-ask wait", this.nm(p.seat) + " cantó ¡" + (p.type === "envido" ? p.chain.map(function (c) { return C.ENV[c]; }).join(" + ") : C.TRUCO[p.lvl]) + "!  Esperando respuesta…"));
+  } else if (a.play) {
+    if (a.truco) row.appendChild(btn(el, "¡" + C.TRUCO[a.truco] + "!", "gold", send({ k: "truco" })));
+    a.env.forEach(function (t) { row.appendChild(btn(el, C.ENV[t], "ghost", send({ k: "envido", t: t }))); });
+    var mz = btn(el, "Irme al mazo", "ghost mz", function () {
+      if (mz.dataset.arm) { send({ k: "mazo" })(); return; } mz.dataset.arm = "1"; mz.textContent = "¿Seguro? Tocá otra vez"; mz.classList.add("red");
+      self.later(function () { if (mz.parentNode) { delete mz.dataset.arm; mz.textContent = "Irme al mazo"; mz.classList.remove("red"); } }, 2600);
+    });
+    row.appendChild(mz);
+  }
+  box.appendChild(row);
+};
+View.prototype.renderHand = function (d) {
+  var api = this.api, el = api.el, self = this, h = this.hand, can = d.av.play && d.phase === "play" && !d.paused;
+  var key = d.hand.join(",") + "|" + can; if (this.hkey === key) return; this.hkey = key; h.innerHTML = "";
+  d.hand.forEach(function (c) {
+    var b = el("button", "tr-card"); b.type = "button"; b.innerHTML = cardSvg(c); b.setAttribute("aria-label", cname(c) + (can ? ", jugar" : ""));
+    b.disabled = !can; b.onclick = function () { b.disabled = true; api.act({ k: "a", a: { k: "play", c: c } }); }; h.appendChild(b);
+  });
+};
+View.prototype.renderTable = function (d) {
+  var api = this.api, el = api.el, self = this, n = this.n, rank = C.rank;
+  var per = []; for (var s = 0; s < n; s++) per.push([]);
+  d.tricks.forEach(function (t, ti) {
+    var best = Math.max.apply(null, t.cards.map(function (x) { return rank(x.c); }));
+    t.cards.forEach(function (x) { per[x.s][ti] = { c: x.c, win: t.w !== "p" && x.s % 2 === t.w && rank(x.c) === best, par: t.w === "p" }; });
+  });
+  d.cur.forEach(function (x) { per[x.s][d.tricks.length] = { c: x.c, cur: true }; });
+  var key = JSON.stringify(per); if (this.pkey !== key) {
+    var prev = this.pkey ? JSON.parse(this.pkey) : null; this.pkey = key;
+    for (var q = 0; q < n; q++) {
+      var box = this.seatsEl[q].pl; box.innerHTML = "";
+      for (var t = 0; t < 3; t++) { var x = per[q][t]; if (!x) continue; var c = el("div", "tr-pc" + (x.win ? " win" : "") + (x.par ? " par" : "")); c.innerHTML = cardSvg(x.c); c.setAttribute("title", cname(x.c));
+        if (!prev || !prev[q] || !prev[q][t]) c.classList.add("new"); box.appendChild(c); }
+    }
+  }
+  var rev = d.summary && d.summary.reveal;
+  for (var u = 0; u < n; u++) {
+    var S = this.seatsEl[u]; S.chip.classList.toggle("turn", d.turn === u && d.phase === "play" && !d.pend && !d.paused);
+    S.chip.classList.toggle("ask", !!d.pend && d.pend.seat === u); S.mano.style.display = d.mano === u ? "" : "none";
+    if (S.pos !== "b") {
+      var bk = (rev && rev[u] ? "r" + rev[u].join(",") : "b" + d.counts[u]) + "|" + d.phase; if (S.bk !== bk) { S.bk = bk; S.backs.innerHTML = "";
+        if (rev && rev[u]) rev[u].forEach(function (cc) { var z = el("div", "tr-bk face"); z.innerHTML = cardSvg(cc); S.backs.appendChild(z); });
+        else for (var j = 0; j < d.counts[u]; j++) { var z2 = el("div", "tr-bk"); z2.innerHTML = BACK; S.backs.appendChild(z2); } }
+    }
+  }
+};
+View.prototype.recv = function (d) {
+  if (!d) return; var api = this.api, prev = this.last, n = this.n;
+  if (d.k === "bad") { api.toast("Esa jugada no se puede"); this.hkey = null; if (this.last) this.renderHand(this.last); return; }
+  if (d.k !== "s") return; this.last = d;
+  if (prev && prev.hid !== d.hid) { this.hkey = null; }
+  if (!prev) { d.evs = (d.evs || []).filter(function (e) { return e.k === "deal"; }); if (d.phase === "between" && d.summary) this.showBanner([{ c: "big", t: d.summary.why }, { t: this.tname(d.summary.w) + " suma " + d.summary.pts }], 0); }
+  this.events(d, !prev);
+  var sc = d.score, my = this.myTeam;
+  for (var t = 0; t < 2; t++) {
+    var r = this.rows[t]; r.lab.textContent = this.tname(t); r.val.textContent = sc[t] + " / " + d.target; r.fill.style.width = Math.round(sc[t] / d.target * 100) + "%";
+    r.r.classList.toggle("me", t === my);
+  }
+  this.chips.textContent = ""; var cs = this.chips, el = api.el;
+  if (d.lvl > 1) cs.appendChild(el("span", "tr-chip hot", C.TRUCO[d.lvl] + " querido · vale " + d.lvl));
+  if (d.flor) cs.appendChild(el("span", "tr-chip", "Con flor"));
+  cs.appendChild(el("span", "tr-chip", "Mano " + d.hid));
+  var bz = el("span", "tr-chip tr-bz"); bz.setAttribute("aria-label", "Bazas de esta mano");
+  for (var q = 0; q < 3; q++) { var rr = d.res[q], dot = el("i", rr === undefined ? "" : rr === "p" ? "par" : rr === my ? "us" : "them");
+    dot.title = (q + 1) + "ª baza: " + (rr === undefined ? "sin jugar" : rr === "p" ? "parda" : (rr === my ? (this.n === 4 ? "nosotros" : "vos") : (this.n === 4 ? "ellos" : "@" + api.seats[rr]))); bz.appendChild(dot); }
+  cs.appendChild(bz);
+  this.renderTable(d); this.renderHand(d); this.renderActions(d);
+  var mine = d.hand.slice(), me = this.mySeat; d.tricks.forEach(function (t) { t.cards.forEach(function (x) { if (x.s === me) mine.push(x.c); }); }); d.cur.forEach(function (x) { if (x.s === me) mine.push(x.c); });
+  if (mine.length === 3) { var fv = C.florVal(mine); this.myEnv.textContent = "Tu envido en esta mano: " + C.envido(mine) + (d.flor && fv ? " · ¡Tenés flor! (" + fv + ")" : ""); }
+  var s = d.turn, myTurn = d.av.play && d.phase === "play";
+  if (d.paused) this.status.textContent = "@" + d.paused + " se desconectó. Esperando que vuelva…";
+  else if (d.phase === "between") this.status.textContent = "Repartiendo la próxima mano…";
+  else if (d.phase === "over") this.status.textContent = "Fin de la partida";
+  else if (d.pend) this.status.textContent = d.av.quiero ? "Tenés que responder" : "";
+  else this.status.textContent = myTurn ? "Tu turno: jugá una carta o cantá" : "Juega @" + api.seats[s];
+  if (myTurn && (!prev || prev.turn !== d.turn || prev.hid !== d.hid || prev.pend)) api.sfx("turn");
+  if (d.av.quiero && (!prev || !prev.av.quiero)) api.sfx("turn");
+  this.logEl.innerHTML = ""; var self = this; d.log.slice().reverse().forEach(function (l) { self.logEl.appendChild(el("li", null, self.fmtLog(l))); });
+  if (d.over && !this.ov) this.final(d);
+  if (!d.over && this.ov) { this.ov.remove(); this.ov = null; }
+};
+View.prototype.final = function (d) {
+  var api = this.api, el = api.el, ov = el("div", "g-over"), b = el("div", "box"), w = d.over.w, won = w === this.myTeam;
+  ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Fin de la partida"); api.sfx(won ? "win" : "lose");
+  b.appendChild(el("h3", null, won ? "¡Ganaron!" : "Perdieron"));
+  if (this.n === 2) b.firstChild.textContent = won ? "¡Ganaste!" : "Perdiste";
+  b.appendChild(el("p", null, (d.over.forfeit ? "Se desconectó un jugador. " : "") + "Resultado: " + this.tname(0) + " " + d.score[0] + " – " + d.score[1] + " " + this.tname(1)));
+  var row = el("div", "row");
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  else row.appendChild(el("p", null, "Esperando al host…"));
+  b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
+};
+View.prototype.destroy = function () { this.timers.forEach(clearTimeout); this.timers = []; };
+window.OnlineGames.register("truco", { Host: Host, View: View });
+})();
