@@ -252,7 +252,7 @@ function loadScript(src) {
 function startGame(opts, seats, rejoin) {
   if (!room) return; if ((game || starting) && rejoin) return; if (starting) return;
   var r = room, c = byId(r.juego); starting = true; queue = queue || [];
-  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "4"));
+  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "5"));
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id];
     if (!G) throw new Error("Juego no disponible");

@@ -269,9 +269,10 @@ function View(root, api) {
   this.act = el("div", "tr-act");
   var lg = el("details", "tr-logd"), sm = el("summary", null, "Historial de la mano"); this.logEl = el("ol", "tr-log"); lg.appendChild(sm); lg.appendChild(this.logEl);
   this.machBtn = el("button", "on-btn ghost small tr-machb", "📖 Machete"); this.machBtn.type = "button"; this.machBtn.setAttribute("aria-expanded", "false"); this.machBtn.setAttribute("aria-controls", "tr-mach");
-  this.mach = this.buildMach(); this.machBtn.onclick = function () { self.toggleMach(); };
-  w.appendChild(this.score); w.appendChild(this.machBtn); w.appendChild(this.mach); w.appendChild(this.table); w.appendChild(this.hand); w.appendChild(this.status); w.appendChild(this.act); w.appendChild(lg);
-  var open = false; try { open = localStorage.getItem("js_truco_mach") === "1"; } catch (e) {} if (open) this.toggleMach(true);
+  this.machBtn.onclick = function () { self.toggleMach(); };
+  this.buildMach();
+  w.appendChild(this.score); w.appendChild(this.machBtn); w.appendChild(this.table); w.appendChild(this.hand); w.appendChild(this.status); w.appendChild(this.act); w.appendChild(lg);
+  if (this.ms.open) this.toggleMach(true);
   this.w = w; root.appendChild(w);
   this.myTeam = this.mySeat % 2;
 }
@@ -289,8 +290,23 @@ View.prototype.showBanner = function (lines, ms) {
   b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";
   if (ms) { var self = this; clearTimeout(this.bt); this.bt = setTimeout(function () { b.classList.add("on-hidden"); }, ms); this.timers.push(this.bt); }
 };
+/* ── Machete: ventana flotante (mover, agrandar/achicar, escalar, fijar al costado) ── */
+var MS_KEY = "js_truco_mach2";
 View.prototype.buildMach = function () {
-  var el = this.api.el, m = el("div", "tr-mach on-hidden"); m.id = "tr-mach"; m.setAttribute("aria-label", "Machete del truco");
+  var el = this.api.el, self = this, ms = { open: false, dock: "left", x: 16, y: 90, w: 300, h: 460, z: 1 };
+  try { var saved = JSON.parse(localStorage.getItem(MS_KEY) || "null"); if (saved) for (var k in ms) if (saved[k] != null) ms[k] = saved[k]; } catch (e) {}
+  if (window.innerWidth < 640 && ms.dock !== "free") ms.dock = "bottom";
+  this.ms = ms;
+  var win = el("div", "tr-mwin on-hidden"); win.id = "tr-mach"; win.setAttribute("role", "dialog"); win.setAttribute("aria-label", "Machete del truco");
+  var bar = el("div", "tr-mbar"), ttl = el("span", "tr-mttl", "📖 Machete"), tools = el("span", "tr-mtools");
+  var mk = function (txt, label, fn) { var b = el("button", null, txt); b.type = "button"; b.title = label; b.setAttribute("aria-label", label); b.onclick = function (e) { e.stopPropagation(); fn(); }; tools.appendChild(b); return b; };
+  mk("A−", "Achicar el texto", function () { self.setMs({ z: Math.max(0.7, Math.round((ms.z - 0.1) * 10) / 10) }); });
+  mk("A+", "Agrandar el texto", function () { self.setMs({ z: Math.min(1.6, Math.round((ms.z + 0.1) * 10) / 10) }); });
+  this.dockBtn = mk("⇤", "Fijar al costado", function () { self.setMs({ dock: ms.dock === "free" ? (window.innerWidth < 640 ? "bottom" : (ms.x > window.innerWidth / 2 ? "right" : "left")) : "free" }); });
+  mk("✕", "Cerrar machete", function () { self.toggleMach(false); });
+  bar.appendChild(ttl); bar.appendChild(tools);
+  var body = el("div", "tr-mbody"), m = el("div", "tr-mach"); body.appendChild(m);
+  this.myEnv = el("p", "tr-myenv"); m.appendChild(this.myEnv);
   var sec = function (t) { var s = el("section", "tr-msec"); s.appendChild(el("h4", null, t)); m.appendChild(s); return s; };
   var a = sec("Orden de las cartas (de mayor a menor)"), list = el("ol", "tr-rank");
   [["1e"], ["1b"], ["7e"], ["7o"], ["3o", "3c", "3e", "3b"], ["2o", "2c", "2e", "2b"], ["1c", "1o"], ["12o", "12c", "12e", "12b"], ["11o", "11c", "11e", "11b"], ["10o", "10c", "10e", "10b"], ["7c", "7b"], ["6o", "6c", "6e", "6b"], ["5o", "5c", "5e", "5b"], ["4o", "4c", "4e", "4b"]].forEach(function (g, i) {
@@ -298,19 +314,55 @@ View.prototype.buildMach = function () {
     li.appendChild(el("span", "tr-ml", i < 4 ? ["Ancho de espada", "Ancho de basto", "Siete de espada", "Siete de oro"][i] : g.length === 4 ? "Todos los " + parseInt(g[0], 10) : g.map(cname).join(" y "))); list.appendChild(li);
   });
   a.appendChild(list);
-  var b = sec("Cómo contar el envido");
-  b.appendChild(el("p", null, "Dos cartas del mismo palo: se suman y se agregan 20. Las figuras (10, 11 y 12) valen 0. Si no tenés dos del mismo palo, vale tu carta más alta."));
-  var ex = el("ul", "tr-ex"); [["7e", "6e", "= 33 (la máxima)"], ["12c", "5c", "= 25"], ["11o", "10o", "= 20"], ["7b", "4o", "= 7 (no son del mismo palo)"]].forEach(function (r) { var li = el("li"); [r[0], r[1]].forEach(function (c) { var x = el("span", "tr-mini"); x.innerHTML = cardSvg(c); li.appendChild(x); }); li.appendChild(el("b", null, r[2])); ex.appendChild(li); });
-  b.appendChild(ex); this.myEnv = el("p", "tr-myenv"); b.appendChild(this.myEnv);
   var c = sec("Cuánto vale cada canto"), tb = el("table", "tr-mt");
-  [["Canto", "Si quieren", "Si no quieren"], ["Envido", "2", "1"], ["Envido + Envido", "4", "2"], ["Real envido", "3", "1"], ["Envido + Real envido", "5", "2"], ["Falta envido", "Lo que le falta al que va ganando", "1 (o lo cantado antes)"], ["Truco", "2", "1"], ["Retruco", "3", "2"], ["Vale cuatro", "4", "3"], ["Flor (si se juega)", "3 (6 si hay dos)", "—"]].forEach(function (r, k) { var tr = el("tr"); r.forEach(function (x) { tr.appendChild(el(k ? "td" : "th", null, x)); }); tb.appendChild(tr); });
+  [["Canto", "Si quieren", "Si no"], ["Envido", "2", "1"], ["Envido + Envido", "4", "2"], ["Real envido", "3", "1"], ["Envido + Real envido", "5", "2"], ["Falta envido", "Lo que le falta al que va ganando", "1 o lo de antes"], ["Truco", "2", "1"], ["Retruco", "3", "2"], ["Vale cuatro", "4", "3"], ["Flor (si se juega)", "3 (6 si hay dos)", "—"]].forEach(function (r, k) { var tr = el("tr"); r.forEach(function (x) { tr.appendChild(el(k ? "td" : "th", null, x)); }); tb.appendChild(tr); });
   c.appendChild(tb);
-  c.appendChild(el("p", null, "El envido solo se canta en la primera baza, y se puede cantar arriba de un truco («el envido está primero»). Quien acepta un truco es quien puede subirlo. Parda: si se empata una baza, define la otra; si se empata todo, gana el mano."));
-  return m;
+  c.appendChild(el("p", null, "El envido se canta solo en la primera baza (y puede ir arriba de un truco). El envido lo cuenta el juego solo. Quien acepta un truco es quien puede subirlo. Parda: si se empata una baza, define la otra; si se empata todo, gana el mano."));
+  win.appendChild(bar); win.appendChild(body); document.body.appendChild(win);
+  this.mwin = win; this.mbody = body; this.mcont = m;
+  // arrastrar desde la barra
+  var drag = null;
+  bar.addEventListener("pointerdown", function (e) {
+    if (e.target.closest("button")) return; e.preventDefault();
+    var r = win.getBoundingClientRect(); drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
+    if (ms.dock !== "free") { ms.dock = "free"; ms.x = r.left; ms.y = r.top; self.applyMs(); r = win.getBoundingClientRect(); drag.dx = Math.min(drag.dx, r.width - 40); drag.dy = Math.min(drag.dy, 30); }
+    try { bar.setPointerCapture(e.pointerId); } catch (x) {} win.classList.add("drag");
+  });
+  bar.addEventListener("pointermove", function (e) { if (!drag || e.pointerId !== drag.id) return; ms.x = e.clientX - drag.dx; ms.y = e.clientY - drag.dy; self.applyMs(); });
+  var end = function () { if (!drag) return; drag = null; win.classList.remove("drag"); self.saveMs(); };
+  bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
+  // agrandar/achicar desde la esquina (se guarda el tamaño)
+  var grip = el("span", "tr-mgrip"); grip.setAttribute("aria-hidden", "true"); win.appendChild(grip);
+  var rs = null;
+  grip.addEventListener("pointerdown", function (e) { e.preventDefault(); var r = win.getBoundingClientRect(); rs = { x: e.clientX, y: e.clientY, w: r.width, h: r.height, id: e.pointerId }; try { grip.setPointerCapture(e.pointerId); } catch (x) {} });
+  grip.addEventListener("pointermove", function (e) { if (!rs || e.pointerId !== rs.id) return; ms.w = rs.w + e.clientX - rs.x; ms.h = rs.h + e.clientY - rs.y; self.applyMs(); });
+  var rend = function () { if (!rs) return; rs = null; self.saveMs(); }; grip.addEventListener("pointerup", rend); grip.addEventListener("pointercancel", rend);
+  this.onResize = function () { self.applyMs(); }; window.addEventListener("resize", this.onResize);
+  this.onEsc = function (e) { if (e.key === "Escape" && !self.mwin.classList.contains("on-hidden") && self.mwin.contains(document.activeElement)) self.toggleMach(false); }; document.addEventListener("keydown", this.onEsc);
 };
+View.prototype.applyMs = function () {
+  var ms = this.ms, w = this.mwin, vw = window.innerWidth, vh = window.innerHeight, st = w.style;
+  w.className = "tr-mwin" + (this.mwin.classList.contains("on-hidden") ? " on-hidden" : "") + " d-" + ms.dock + (w.classList.contains("drag") ? " drag" : "");
+  this.mcont.style.zoom = String(ms.z); this.mcont.style.setProperty("--mz", ms.z);
+  st.left = st.top = st.right = st.bottom = st.width = st.height = "";
+  if (ms.dock === "free") {
+    ms.w = Math.round(Math.max(220, Math.min(ms.w, vw - 16))); ms.h = Math.round(Math.max(160, Math.min(ms.h, vh - 16)));
+    ms.x = Math.round(Math.max(8, Math.min(ms.x, vw - ms.w - 8))); ms.y = Math.round(Math.max(8, Math.min(ms.y, vh - ms.h - 8)));   // la ventana siempre queda entera a la vista
+    st.left = ms.x + "px"; st.top = ms.y + "px"; st.width = ms.w + "px"; st.height = ms.h + "px";
+  } else if (ms.dock === "bottom") { st.height = Math.min(Math.max(ms.h, 200), Math.round(vh * 0.45)) + "px"; }
+  else { st.width = Math.max(240, Math.min(ms.w, 420, vw - 24)) + "px"; }
+  var open = !w.classList.contains("on-hidden"), B = document.body;
+  B.classList.toggle("trm-left", open && ms.dock === "left"); B.classList.toggle("trm-right", open && ms.dock === "right");
+  if (open && (ms.dock === "left" || ms.dock === "right")) document.documentElement.style.setProperty("--trm-w", Math.round(w.getBoundingClientRect().width) + "px");
+  if (this.dockBtn) { var docked = ms.dock !== "free"; this.dockBtn.textContent = docked ? "⧉" : "⇤"; this.dockBtn.title = docked ? "Pasar a ventana flotante" : "Fijar al costado"; this.dockBtn.setAttribute("aria-label", this.dockBtn.title); }
+};
+View.prototype.setMs = function (o) { for (var k in o) this.ms[k] = o[k]; this.applyMs(); this.saveMs(); };
+View.prototype.saveMs = function () { try { localStorage.setItem(MS_KEY, JSON.stringify(this.ms)); } catch (e) {} };
 View.prototype.toggleMach = function (force) {
-  var open = force != null ? force : this.mach.classList.contains("on-hidden"); this.mach.classList.toggle("on-hidden", !open); this.machBtn.setAttribute("aria-expanded", String(open)); this.machBtn.textContent = open ? "📖 Cerrar machete" : "📖 Machete";
-  try { localStorage.setItem("js_truco_mach", open ? "1" : "0"); } catch (e) {}
+  var open = force != null ? force : this.mwin.classList.contains("on-hidden");
+  this.mwin.classList.toggle("on-hidden", !open); this.ms.open = open; this.applyMs(); this.saveMs();
+  this.machBtn.setAttribute("aria-expanded", String(open)); this.machBtn.textContent = open ? "📖 Cerrar machete" : "📖 Machete";
+  if (open) { var f = this.mwin.querySelector(".tr-mtools button"); if (f && force == null) f.focus(); } else if (force == null || force === false) this.machBtn.focus();
 };
 View.prototype.wonTxt = function (t, what) {
   if (this.n === 4) return (t === this.myTeam ? "Ganamos " : "Ganaron ") + what;
@@ -440,6 +492,6 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
-View.prototype.destroy = function () { this.timers.forEach(clearTimeout); this.timers = []; };
+View.prototype.destroy = function () { this.timers.forEach(clearTimeout); this.timers = []; if (this.mwin) this.mwin.remove(); document.body.classList.remove("trm-left", "trm-right"); window.removeEventListener("resize", this.onResize); document.removeEventListener("keydown", this.onEsc); };
 window.OnlineGames.register("truco", { Host: Host, View: View });
 })();

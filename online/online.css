@@ -392,28 +392,39 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 @media (pointer:coarse){.cz-pad{display:flex}.cz-help{display:none}}
 @media (prefers-reduced-motion:reduce){.cz-msg{animation:none}}
 
-/* Truco: machete */
+/* Truco: machete en ventana flotante */
 .tr-machb{margin:0 auto 8px;display:block}
-.tr-mach{background:var(--bg-input);border:1px solid var(--border-card);border-radius:16px;padding:12px 14px;margin-bottom:10px;text-align:left;max-height:380px;overflow-y:auto}
+.tr-mwin{position:fixed;z-index:850;display:flex;flex-direction:column;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border-card);border-radius:16px;box-shadow:0 18px 44px rgba(0,0,0,.28);overflow:hidden;text-align:left;animation:onPop .3s cubic-bezier(.34,1.56,.64,1) backwards}
+.tr-mwin.d-left{left:12px;top:84px;bottom:12px}
+.tr-mwin.d-right{right:12px;top:84px;bottom:12px}
+.tr-mwin.d-bottom{left:8px;right:8px;bottom:8px;border-radius:16px 16px 12px 12px}
+.tr-mwin.drag{opacity:.92;box-shadow:0 26px 60px rgba(0,0,0,.35);animation:none}
+.tr-mbar{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 12px;background:var(--bg-input);border-bottom:1px solid var(--border-card);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.tr-mwin.drag .tr-mbar{cursor:grabbing}
+.tr-mttl{flex:1;font-weight:900;font-size:13px}
+.tr-mtools{display:flex;gap:4px}
+.tr-mtools button{min-width:30px;height:28px;border:1px solid var(--border-input);background:var(--bg-card);color:var(--text-main);border-radius:8px;font-weight:800;font-size:12px;cursor:pointer;padding:0 6px}
+.tr-mtools button:hover{border-color:#3b82f6}
+.tr-mtools button:focus-visible{outline:3px solid #3b82f6;outline-offset:1px}
+.tr-mbody{flex:1;min-height:0;overflow:auto;padding:10px 12px 14px}
+.tr-mgrip{position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,var(--border-input) 50%,var(--border-input) 60%,transparent 60%,transparent 70%,var(--border-input) 70%,var(--border-input) 80%,transparent 80%)}
+.tr-mwin:not(.d-free) .tr-mgrip{display:none}
 .tr-msec h4{margin:4px 0 8px;font-size:14px;font-weight:900}
 .tr-msec+.tr-msec{border-top:1px solid var(--border-card);margin-top:10px;padding-top:8px}
 .tr-msec p{font-size:13px;line-height:1.5;margin:6px 0}
 .tr-rank{margin:0;padding-left:26px;display:grid;gap:4px;font-size:12.5px}
-.tr-rank li{padding-left:2px}
 .tr-rank li>*{vertical-align:middle}
 .tr-mc{display:inline-flex;margin-right:8px}
 .tr-mini{display:inline-block;width:24px;height:34px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .tr-mini+.tr-mini{margin-left:-8px}
 .tr-mini svg{width:100%;height:100%;display:block}
 .tr-ml{font-weight:700}
-.tr-ex{list-style:none;margin:6px 0;padding:0;display:grid;gap:6px;font-size:13px}
-.tr-ex li{display:flex;align-items:center;gap:4px}
-.tr-ex b{margin-left:8px}
-.tr-myenv{font-weight:900;color:var(--tag-color)}
+.tr-myenv{font-weight:900;color:var(--tag-color);margin:0 0 6px;font-size:14px}
 .tr-mt{border-collapse:collapse;width:100%;font-size:12.5px}
 .tr-mt th,.tr-mt td{border:1px solid var(--border-card);padding:4px 7px}
-.tr-mt th{background:var(--bg-card)}
-@media (min-width:1000px){.tr-mach{max-height:460px}}
+.tr-mt th{background:var(--bg-input)}
+@media (min-width:1100px){body.trm-left main{max-width:none;padding-left:calc(var(--trm-w,300px) + 28px)}body.trm-right main{max-width:none;padding-right:calc(var(--trm-w,300px) + 28px)}}
+@media (prefers-reduced-motion:reduce){.tr-mwin{animation:none}}
 
 /* Impostor */
 .ip-head{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:var(--text-muted);margin-bottom:8px}
