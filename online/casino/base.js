@@ -37,7 +37,12 @@ function banner(api, root) {
   return { show: function (txt, kind) { b.textContent = txt; b.className = "cx-banner on " + (kind || ""); }, hide: function () { b.className = "cx-banner"; } };
 }
 function call(api, action, data) {
-  return api.casino(action, data).then(function (r) { if (!r || !r.ok) throw new Error((r && r.error) || "No se pudo completar"); return r; });
+  return api.casino(action, data).then(function (r) {
+    if (!r || !r.ok) throw new Error((r && r.error) || "No se pudo completar");
+    // si quedaron fichas en una mesa abandonada, se le pide al servidor que la revise y se vuelve a leer el saldo
+    if (action === "casino_estado" && r.mesaPendiente) return api.casino("mesa_estado", { mesa: r.mesaPendiente }).catch(function () {}).then(function () { return api.casino("casino_estado"); }).then(function (r2) { return r2 && r2.ok ? r2 : r; });
+    return r;
+  });
 }
 window.CasinoUI = { fmt: fmt, header: header, betPicker: betPicker, card: card, hand: hand, banner: banner, call: call };
 })();

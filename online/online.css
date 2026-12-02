@@ -761,3 +761,37 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 @keyframes cxPop{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
 .sol-board{--cw:min(92px,calc((100vw - 96px) / 7));gap:clamp(3px,1vw,12px);padding:clamp(8px,2vw,14px)}
 .sol-slot{border-width:1.5px}
+/* ───────── Mesas de casino en sala ───────── */
+.mx-status{font-weight:900;font-size:16px;text-align:center;min-height:22px}
+.mx-body{display:flex;flex-direction:column;align-items:center;gap:12px;width:100%}
+.mx-body.closed{opacity:.5;pointer-events:none}
+.mx-ctl{display:flex;flex-direction:column;align-items:center;gap:10px;width:100%}
+.mx-log{font-size:12px;color:var(--text-muted);font-weight:600;text-align:center;min-height:16px;max-width:760px}
+.mx-cd{font-weight:800;font-size:13px;min-height:18px;text-align:center;opacity:.9}
+.mx-seats{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;width:min(760px,100%)}
+.mx-seat{display:flex;align-items:center;gap:8px;background:var(--bg-card);border:1px solid var(--border-card);border-radius:12px;padding:6px 10px;min-width:160px;position:relative}
+.mx-seat.me{border-color:#6366f1;box-shadow:0 0 0 2px rgba(99,102,241,.2)}
+.mx-seat.gone,.mx-seat.wait{opacity:.55}
+.mx-st{display:flex;flex-direction:column;line-height:1.2}.mx-st b{font-size:13px}.mx-st small{font-size:11.5px;color:var(--text-muted);font-weight:700}
+.mx-tag{margin-left:auto;font-size:12px;font-weight:900;padding:2px 8px;border-radius:999px;background:#e5e7eb;color:#111}
+.mx-tag.win{background:#dcfce7;color:#166534}.mx-tag.lose{background:#fee2e2;color:#991b1b}
+.rl-chip.o{left:-4px;right:auto;background:#e5e7eb;color:#475569;min-width:16px;height:16px;font-size:9px;top:-5px}
+.mx-bjp{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;z-index:1;width:100%}
+.mx-bjs{background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.18);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:150px}
+.mx-bjs.me{border-color:#fbbf24}.mx-bjs.turn{box-shadow:0 0 0 3px #fbbf24}
+.mx-bjh{display:flex;align-items:center;gap:6px;font-size:13px}
+.mx-bjh .on-av,.mx-bjh img,.mx-bjh span:first-child{transform:scale(.85)}
+.mx-bjv{font-size:12px;font-weight:800;text-align:center}
+.cx-hand.sm{min-height:0;gap:4px}.cx-hand.sm .cx-card{width:clamp(40px,8vw,58px)}
+.mx-pk .mx-ps{min-width:84px}
+.mx-pk .mx-ps.me .cx-card{width:clamp(52px,10vw,76px)}
+.mx-pk .tx-seat{transform:translate(-50%,-50%)}
+.mx-buyin{width:110px;font:inherit;font-weight:800;padding:8px 10px;border-radius:10px;border:1.5px solid var(--border-card);background:var(--bg-card);color:inherit}
+.mx-lab{font-weight:800;font-size:13px}
+.mx-ctl{position:relative;z-index:3}
+.mx-pk{min-height:480px;margin-bottom:6px}
+@media (max-width:560px){.mx-pk{min-height:440px}}
+.mx [hidden]{display:none!important}
+.mx-pk .mx-ps.me .cx-card{width:clamp(46px,8vw,62px)}
+.mx-pk .tx-center{margin-top:-30px}
+.mx-pk{padding-bottom:40px}

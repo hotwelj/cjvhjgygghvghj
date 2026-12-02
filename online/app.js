@@ -95,7 +95,7 @@ function counts(c) {                                   // cantidades de jugadore
 function matches(c) {
   if (F.modo === "online" && (!c.ready || c.solo || c.casino)) return false;
   if (F.modo === "solo" && !c.solo) return false;
-  if (F.modo === "casino" && !c.casino) return false;
+  if (F.modo === "casino" && !c.casino && !c.mesa) return false;
   if (F.modo === "compu" && !(c.ready && c.bot)) return false;
   if (F.cat && (c.cat || []).indexOf(F.cat) < 0) return false;
   if (F.jug) { var cs = counts(c), n = +F.jug; if (!cs.some(function (k) { return n >= 5 ? k >= 5 : k === n; })) return false; }
@@ -136,7 +136,7 @@ function renderRooms() {
   $("rooms-count").textContent = vis.length ? "(" + vis.length + ")" : "";
   if (!vis.length) { list.appendChild(el("p", "on-rooms-empty", roomsData.length ? "No hay salas abiertas con esos filtros." : "Ahora no hay nadie esperando. Creá una sala pública y vas a aparecer acá para que se sumen.")); return; }
   vis.forEach(function (s) {
-    var c = byId(s.juego), it = el("div", "on-room"); var im = el("img"); im.src = "online/img/portadas/" + c.id + ".webp?v=1"; im.alt = ""; im.width = 96; im.height = 44; im.loading = "lazy"; it.appendChild(im);
+    var c = byId(s.juego), it = el("div", "on-room"); var im = el("img"); im.src = "online/img/portadas/" + (c.cover || c.id) + ".webp?v=1"; im.alt = ""; im.width = 96; im.height = 44; im.loading = "lazy"; it.appendChild(im);
     var tx = el("div", "on-room-t"); tx.appendChild(el("b", null, s.info || c.name)); tx.appendChild(el("small", null, "Host @" + s.host + " · " + s.jugadores + "/" + s.max + " jugadores")); it.appendChild(tx);
     var b = el("button", "on-btn small green", "Entrar"); b.type = "button"; b.setAttribute("aria-label", "Entrar a la sala de @" + s.host + ": " + (s.info || c.name)); b.onclick = function () { b.disabled = true; joinCode(s.codigo); };
     if (s.host === me) { b.disabled = true; b.textContent = "Tu sala"; }
@@ -151,7 +151,7 @@ function renderGrid() {
   CAT.forEach(function (c, i) {
     if (!matches(c) || (!c.ready && filt)) return; shown++;
     var card = el("article", "on-card" + (c.ready ? "" : " is-soon")); card.style.setProperty("--i", i);
-    var art = el("div", "on-art"); art.style.setProperty("--c1", c.c1); art.style.setProperty("--c2", c.c2); var im = el("img"); im.src = "online/img/portadas/" + c.id + ".webp?v=1"; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.width = 400; im.height = 180; im.onerror = function () { art.innerHTML = '<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + c.art + "</svg>"; }; art.appendChild(im);
+    var art = el("div", "on-art"); art.style.setProperty("--c1", c.c1); art.style.setProperty("--c2", c.c2); var im = el("img"); im.src = "online/img/portadas/" + (c.cover || c.id) + ".webp?v=1"; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.width = 400; im.height = 180; im.onerror = function () { art.innerHTML = '<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + c.art + "</svg>"; }; art.appendChild(im);
     if (!c.ready) art.appendChild(el("span", "on-soon", "Pronto"));
     var b = el("div", "on-card-b"); b.appendChild(el("h3", null, c.name)); b.appendChild(el("p", null, c.tagline));
     var pr = c.players(defaults(c)), mx = 0, mn = 99;
@@ -316,7 +316,7 @@ function openSolo(c) {
   var r = { local: true, solo: true, juego: c.id, code: "", me: Net.creds().un, players: [], leave: function () {}, on: function () {} };
   room = r; game = c; $("v-game").classList.add("is-local"); show("game");
   $("bar-title").textContent = c.name; $("bar-code").textContent = c.casino ? "casino" : "solo"; $("bar-players").textContent = "";
-  var V = "?v=" + (window.ONLINE_V || "9"), base = c.casino && !window.CasinoUI ? loadScript("online/casino/base.js" + V) : Promise.resolve();
+  var V = "?v=" + ONV(), base = loadDeps(c.casino && !c.deps ? { deps: ["online/casino/base.js"] } : c);
   var ready = base.then(function () { return Impl[c.id] ? null : loadScript(c.file + V); });
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id]; if (!G || !G.Solo) throw new Error("no disponible");
@@ -369,6 +369,13 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
+function ONV() { return window.ONLINE_V || "11"; }
+var depLoaded = {};
+function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
+  var p = Promise.resolve();
+  (c.deps || []).forEach(function (d) { p = p.then(function () { if (!depLoaded[d]) depLoaded[d] = loadScript(d + "?v=" + ONV()); return depLoaded[d]; }); });
+  return p;
+}
 function loadScript(src) {
   return new Promise(function (res, rej) {
     var s = el("script"); s.src = src; s.async = true; s.onload = res; s.onerror = function () { rej(new Error("No se pudo cargar el juego")); }; document.head.appendChild(s);
@@ -377,13 +384,13 @@ function loadScript(src) {
 function startGame(opts, seats, rejoin) {
   if (!room) return; if ((game || starting) && rejoin) return; if (starting) return;
   var r = room, c = byId(r.juego); starting = true; queue = queue || [];
-  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "9"));
+  var ready = loadDeps(c).then(function () { return Impl[c.id] ? null : loadScript(c.file + "?v=" + ONV()); });
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id];
     if (!G) throw new Error("Juego no disponible");
     game = c; show("game"); $("on-gameroot").innerHTML = ""; renderBar();
     var hostApi = {
-      seats: seats.slice(), opts: opts, me: r.me || me,
+      seats: seats.slice(), opts: opts, me: r.me || me, code: r.code, juego: c.id, server: function (action, data) { return Net.api(action, data); },
       send: function (u, d, unrel) { return r.sendTo(u, d, unrel); },
       all: function (d, unrel) { r.broadcast(d, unrel); },
       online: function (u) { var p = r.players.filter(function (x) { return x.u === u; })[0]; return !!(p && p.on); },
@@ -392,7 +399,7 @@ function startGame(opts, seats, rejoin) {
       chatGate: function (fn) { r.chatGate = fn || null; }
     };
     var viewApi = {
-      me: r.me || me, seats: seats.slice(), opts: opts, isHost: r.isHost, room: r,
+      me: r.me || me, seats: seats.slice(), opts: opts, isHost: r.isHost, room: r, juego: c.id, server: function (action, data) { return Net.api(action, data); },
       act: function (d, unrel) { return r.send(d, unrel); },
       sfx: sfx, toast: toast, avatar: avatar, el: el, colorOf: colorOf, rm: RM,
       toLobby: function () { if (r.isHost) r.endGame(); },
