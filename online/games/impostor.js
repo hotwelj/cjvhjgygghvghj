@@ -115,6 +115,30 @@ function View(root, api) {
   this.w = w; root.appendChild(w);
   this.iv = setInterval(function () { self.tick(); }, 250);
 }
+View.prototype.buildCard = function () {
+  var el = this.api.el, S = this.S, self = this, c = this.card; c.innerHTML = "";
+  var face = el("div", "ip-face");
+  if (S.imp) { face.appendChild(el("small", null, "Tu rol")); face.appendChild(el("b", null, "Sos el impostor 🤫")); face.appendChild(el("span", null, S.cat ? "Categoría: " + S.cat + ". Disimulá con pistas que suenen creíbles." : "No sabés ni la categoría. ¡Escuchá bien las pistas!")); }
+  else { face.appendChild(el("small", null, "Palabra secreta · " + S.cat)); face.appendChild(el("b", null, S.word)); face.appendChild(el("span", null, "Uno de ustedes no la sabe. No la digas.")); }
+  var back = el("div", "ip-back"); back.appendChild(el("small", null, "Carta tapada")); back.appendChild(el("b", null, "Tocá para ver tu carta")); back.appendChild(el("span", null, "Se tapa sola a los pocos segundos, así nadie la espía."));
+  this.bar = el("i", "ip-cbar");
+  c.appendChild(face); c.appendChild(back); c.appendChild(this.bar);
+  c.setAttribute("role", "button"); c.tabIndex = 0;
+  c.onclick = function () { if (self.shown) self.hide(); else self.reveal(5000); };
+  c.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.onclick(); } };
+};
+View.prototype.reveal = function (ms) {
+  var self = this; clearTimeout(this.hideT); this.shown = true;
+  this.card.className = "ip-card" + (this.S.imp ? " imp" : "");
+  this.card.setAttribute("aria-label", "Tu carta, visible. Tocá para taparla.");
+  this.bar.style.animation = "none"; void this.bar.offsetWidth; this.bar.style.animation = "ipBar " + ms + "ms linear forwards";
+  this.hideT = setTimeout(function () { self.hide(); }, ms);
+};
+View.prototype.hide = function () {
+  clearTimeout(this.hideT); this.shown = false;
+  this.card.className = "ip-card hid";                      // tapada se ve igual para todos (no delata al impostor por el color)
+  this.card.setAttribute("aria-label", "Carta tapada. Tocá para verla unos segundos.");
+};
 View.prototype.tick = function () { if (!this.dl) { this.clock.textContent = ""; return; } var s = Math.max(0, Math.ceil((this.dl - Date.now()) / 1000)); this.clock.textContent = "⏱ " + s + " s"; this.clock.classList.toggle("hot", s <= 10); };
 View.prototype.nm = function (i) { return "@" + this.api.seats[i] + (i === this.my ? " (vos)" : ""); };
 View.prototype.recv = function (d) {
@@ -123,12 +147,9 @@ View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var prev = this.last; this.last = d; this.dl = d.left ? Date.now() + d.left : 0;
   var newPh = !prev || prev.ph !== d.ph || prev.round !== d.round || prev.turn !== d.turn;
   this.round.textContent = "Ronda " + d.round + " de " + d.rounds;
-  // carta secreta
-  var S = d.secret; this.card.className = "ip-card" + (S.imp ? " imp" : "");
-  if (newPh || !prev) { this.card.innerHTML = "";
-    if (S.imp) { this.card.appendChild(el("small", null, "Tu rol")); this.card.appendChild(el("b", null, "Sos el impostor 🤫")); this.card.appendChild(el("span", null, S.cat ? "Categoría: " + S.cat + ". Disimulá con pistas que suenen creíbles." : "No sabés ni la categoría. ¡Escuchá bien las pistas!")); }
-    else { this.card.appendChild(el("small", null, "Palabra secreta · " + S.cat)); this.card.appendChild(el("b", null, S.word)); this.card.appendChild(el("span", null, "Uno de ustedes no la sabe. No la digas.")); }
-  }
+  // carta secreta: se ve unos segundos al empezar la ronda y después queda tapada (que no la lea el de al lado)
+  var S = d.secret, key = d.round + "|" + (S.imp ? "i" : S.word);
+  if (key !== this.cardKey) { this.cardKey = key; this.S = S; this.buildCard(); this.reveal(8000); }
   // chat: cerrado en pistas y adivinanza
   api.chatLock(d.ph === "clues" ? "Turno de pistas: el chat se abre en el debate." : d.ph === "guess" ? "El impostor está intentando adivinar…" : null);
   // pistas
@@ -220,6 +241,6 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov;
 };
-View.prototype.destroy = function () { clearInterval(this.iv); this.api.chatLock(null); };
+View.prototype.destroy = function () { clearInterval(this.iv); clearTimeout(this.hideT); this.api.chatLock(null); };
 root.OnlineGames.register("impostor", { Host: Host, View: View });
 })(typeof window !== "undefined" ? window : globalThis);

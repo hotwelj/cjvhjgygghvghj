@@ -90,17 +90,18 @@ function counts(c) {                                   // cantidades de jugadore
   var out = [];
   c.options.forEach(function (o) { if (o.id === "modo") o.values.forEach(function (v) { out.push(v[0]); }); });
   if (!out.length) { var p = c.players(defaults(c)); for (var n = p[0]; n <= p[1]; n++) out.push(n); }
+  if (c.online && byId(c.online)) out = out.concat(counts(byId(c.online)));   // la mesa online suma sus cantidades
   return out;
 }
 function matches(c) {
-  if (F.modo === "online" && (!c.ready || c.solo || c.casino)) return false;
+  if (F.modo === "online" && (!c.ready || !onlineOf(c))) return false;
   if (F.modo === "solo" && !c.solo) return false;
   if (F.modo === "casino" && !c.casino && !c.mesa) return false;
   if (F.modo === "compu" && !(c.ready && c.bot)) return false;
   if (F.cat && (c.cat || []).indexOf(F.cat) < 0) return false;
   if (F.jug) { var cs = counts(c), n = +F.jug; if (!cs.some(function (k) { return n >= 5 ? k >= 5 : k === n; })) return false; }
   if (F.q) {                                          // cada palabra buscada tiene que ser el comienzo de alguna palabra del juego
-    var toks = norm([c.name, c.tagline, c.id, (c.cat || []).join(" "), c.bot ? "compu maquina bot offline" : "", c.solo ? "solo offline un jugador minijuego" : "", c.casino ? "casino apuestas fichas" : ""].join(" ")).split(/[^a-z0-9]+/), ok = true;
+    var toks = norm([c.name, c.tagline, c.id, (c.cat || []).join(" "), c.bot ? "compu maquina bot offline" : "", c.solo ? "solo offline un jugador minijuego" : "", c.casino ? "casino apuestas fichas" : "", onlineOf(c) ? "online sala amigos" : "", c.online ? "mesa multijugador" : ""].join(" ")).split(/[^a-z0-9]+/), ok = true;
     var nm = norm(c.name).replace(/[^a-z0-9]/g, "");
     norm(F.q).split(/[^a-z0-9]+/).forEach(function (w) { if (w && !toks.some(function (t) { return t.indexOf(w) === 0; }) && !(w.length >= 3 && nm.indexOf(w) > -1)) ok = false; }); if (!ok) return false; }
   return true;
@@ -149,21 +150,23 @@ function roomsLoop() { clearInterval(roomsT); roomsT = setInterval(function () {
 function renderGrid() {
   var g = $("grid"); g.innerHTML = ""; var shown = 0, filt = !!(F.q || F.modo || F.cat || F.jug);
   CAT.forEach(function (c, i) {
-    if (!matches(c) || (!c.ready && filt)) return; shown++;
+    if (c.hidden || !matches(c) || (!c.ready && filt)) return; shown++;
     var card = el("article", "on-card" + (c.ready ? "" : " is-soon")); card.style.setProperty("--i", i);
     var art = el("div", "on-art"); art.style.setProperty("--c1", c.c1); art.style.setProperty("--c2", c.c2); var im = el("img"); im.src = "online/img/portadas/" + (c.cover || c.id) + ".webp?v=1"; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.width = 400; im.height = 180; im.onerror = function () { art.innerHTML = '<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + c.art + "</svg>"; }; art.appendChild(im);
     if (!c.ready) art.appendChild(el("span", "on-soon", "Pronto"));
     var b = el("div", "on-card-b"); b.appendChild(el("h3", null, c.name)); b.appendChild(el("p", null, c.tagline));
     var pr = c.players(defaults(c)), mx = 0, mn = 99;
     c.options.forEach(function (o) { if (o.id === "modo") o.values.forEach(function (v) { mx = Math.max(mx, v[0]); mn = Math.min(mn, v[0]); }); });
-    var tags = el("div", "on-tags");
-    if (c.casino) tags.appendChild(el("span", "on-tag gold", c.practice ? "Práctica · sin apostar" : "Fichas de juego")); else if (c.solo) tags.appendChild(el("span", "on-tag", "1 jugador")); else tags.appendChild(el("span", "on-tag", mx ? (mn + "–" + mx + " jugadores").replace(/^(\d)–\1 /, "$1 ") : (pr[0] === pr[1] ? pr[0] + " jugadores" : pr[0] + "–" + pr[1] + " jugadores")));
+    var tags = el("div", "on-tags"), onl = onlineOf(c), offl = hasOffline(c);
+    var rng = function (p) { return p[0] === p[1] ? p[0] + " jugadores" : p[0] + "–" + p[1] + " jugadores"; };
+    if (c.casino) { tags.appendChild(el("span", "on-tag gold", c.practice ? "Práctica · sin apostar" : "Fichas de juego")); if (onl) tags.appendChild(el("span", "on-tag", "Mesa online " + onl.players(defaults(onl)).join("–"))); }
+    else if (c.solo) tags.appendChild(el("span", "on-tag", "1 jugador"));
+    else { tags.appendChild(el("span", "on-tag", mx ? (mn + "–" + mx + " jugadores").replace(/^(\d)–\1 /, "$1 ") : rng(pr))); if (offl) tags.appendChild(el("span", "on-tag", "vs compu")); }
     b.appendChild(tags);
-    var single = c.solo || c.casino;
-    var btn = el("button", "on-btn" + (c.casino ? " gold" : ""), single ? "Jugar" : c.ready ? "Crear sala" : "Muy pronto"); btn.type = "button"; btn.disabled = !c.ready;
-    btn.setAttribute("aria-label", single ? "Jugar " + c.name : c.ready ? "Crear sala de " + c.name : c.name + ", muy pronto");
-    if (single) btn.onclick = function () { openSolo(c); }; else btn.onclick = function () { if (!isLogged()) { askLogin("Para crear una sala de " + c.name + " necesitás entrar con tu usuario."); return; } openCreate(c); };
-    var bb = null; if (c.ready && c.bot) { bb = el("button", "on-btn ghost", "Contra la compu"); bb.type = "button"; bb.setAttribute("aria-label", "Jugar " + c.name + " contra la compu"); bb.onclick = function () { openLocal(c); }; }
+    var btn = el("button", "on-btn" + (c.casino ? " gold" : ""), c.ready ? "Jugar" : "Muy pronto"); btn.type = "button"; btn.disabled = !c.ready;
+    btn.setAttribute("aria-label", c.ready ? "Jugar " + c.name : c.name + ", muy pronto");
+    btn.onclick = function () { openPlay(c); };
+    var bb = null;
     var hw = el("button", "on-link", "¿Cómo se juega?"); hw.type = "button"; hw.setAttribute("aria-label", "Cómo se juega " + c.name); hw.onclick = function () { howto(c); };
     var brow = el("div", "on-cardrow"); brow.appendChild(btn); if (bb) brow.appendChild(bb); b.appendChild(brow); if (c.howto) b.appendChild(hw); card.appendChild(art); card.appendChild(b); g.appendChild(card);
   });
@@ -194,32 +197,64 @@ function modal(build) {
   back.addEventListener("mousedown", function (e) { if (e.target === back) close(); });
   document.addEventListener("keydown", key, true); build(box, close); box.focus(); return close;
 }
-function openCreate(c) {
-  var opts = defaults(c);
+function openCreate(c) { openPlay(c, "on"); }
+
+/* ───────── Jugar: una sola card por juego, el modo se elige en la configuración ───────── */
+function onlineOf(c) { if (c.online) return byId(c.online); return c.ready && !c.solo && !c.casino ? c : null; }   // a qué juego en sala lleva el modo online
+function hasOffline(c) { return !!(c.ready && (c.bot || c.solo || c.casino)); }
+function segOpt(box, o, opts, onPick) {
+  var w = el("div", "on-opt"); w.appendChild(el("span", null, o.label)); var sg = el("div", "on-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", o.label);
+  o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(sg.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); if (onPick) onPick(v[0]); }; sg.appendChild(b); });
+  w.appendChild(sg); box.appendChild(w); return w;
+}
+function openPlay(c, force) {
+  if (!c.ready) return;
+  var onl = onlineOf(c), offl = hasOffline(c);
+  if (!isLogged()) { askLogin("Para jugar " + c.name + " necesitás entrar con tu usuario."); return; }
+  if (offl && (c.solo || c.casino) && !onl) { openSolo(c); return; }   // minijuegos y casino sin mesa: directo
+  var mode = force || null; try { mode = mode || localStorage.getItem("on_modo_" + c.id); } catch (e) {}
+  if (mode !== "on" && mode !== "off") mode = c.casino ? "off" : "on";
+  if (!offl) mode = "on"; if (!onl) mode = "off";
+  var offLabel = c.casino ? (c.practice ? "Contra compus (práctica)" : "Contra la casa") : "Contra la compu";
+  var onLabel = c.online ? "Online en mesa" : "Online con amigos";
+  var pub = true; try { pub = localStorage.getItem("on_pub") !== "0"; } catch (e) {}
   modal(function (box, close) {
-    box.setAttribute("aria-label", "Crear sala de " + c.name);
-    box.appendChild(el("h3", null, c.name)); box.appendChild(el("p", "sub", "Vos sos el host: la partida corre en tu navegador. Después compartís el código."));
-    c.options.forEach(function (o) {
-      var w = el("div", "on-opt"); w.appendChild(el("span", null, o.label)); var s = el("div", "on-seg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", o.label);
-      o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(s.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; s.appendChild(b); });
-      w.appendChild(s); box.appendChild(w);
-    });
-    var pub = true; try { pub = localStorage.getItem("on_pub") !== "0"; } catch (e) {}
-    var pw = el("div", "on-opt"); pw.appendChild(el("span", null, "Sala")); var ps = el("div", "on-seg"); ps.setAttribute("role", "group"); ps.setAttribute("aria-label", "Tipo de sala");
-    [[true, "Pública (aparece en Salas abiertas)"], [false, "Privada (solo con código)"]].forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(pub === v[0])); b.onclick = function () { pub = v[0]; try { localStorage.setItem("on_pub", pub ? "1" : "0"); } catch (e) {} [].forEach.call(ps.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; ps.appendChild(b); });
-    pw.appendChild(ps); box.appendChild(pw);
+    box.setAttribute("aria-label", "Jugar " + c.name);
+    box.appendChild(el("h3", null, c.name)); var sub = el("p", "sub"); box.appendChild(sub);
+    if (offl && onl) segOpt(box, { id: "m", label: "Cómo querés jugar", values: [["off", offLabel], ["on", onLabel]] }, { m: mode }, function (v) { mode = v; try { localStorage.setItem("on_modo_" + c.id, v); } catch (e) {} paint(); }).classList.add("on-modepick");
+    var body = el("div", "on-modebody"); box.appendChild(body);
     var err = el("p", "on-err"); err.setAttribute("role", "alert"); box.appendChild(err);
-    var row = el("div", "row"), no = el("button", "on-btn ghost", "Cancelar"), ok = el("button", "on-btn", "Crear sala"); no.type = ok.type = "button";
-    no.onclick = close;
+    var row = el("div", "row"), no = el("button", "on-btn ghost", "Cancelar"), ok = el("button", "on-btn"); no.type = ok.type = "button"; no.onclick = close;
+    row.appendChild(no); row.appendChild(ok); box.appendChild(row);
+    var optsOff = defaults(c), optsOn = null, T = null;
+    (c.botOptions || []).forEach(function (o) { optsOff[o.id] = o.def; });
+    function paint() {
+      body.innerHTML = ""; err.textContent = "";
+      if (mode === "off") {
+        sub.textContent = c.casino ? (c.practice ? "Jugás contra compus con fichas de práctica." : "Jugás solo contra la casa con tus fichas del casino.") : "Jugás solo contra rivales manejados por la compu. No hace falta internet una vez cargada la página.";
+        if (!(c.solo || c.casino)) (c.options || []).concat(c.botOptions || []).forEach(function (o) { segOpt(body, o, optsOff); });
+        ok.className = "on-btn green"; ok.textContent = "¡Jugar!";
+      } else {
+        T = onl; if (!optsOn) { optsOn = defaults(T); if (T.mesa) optsOn.fichas = "reales"; }   // en mesa online arrancan las fichas del casino
+        sub.textContent = c.online ? "Abrís una mesa y tus amigos se sientan con el código. Con «las del casino» se juega con las fichas de verdad." : "Vos sos el host: la partida corre en tu navegador. Después compartís el código.";
+        T.options.forEach(function (o) { segOpt(body, o, optsOn); });
+        segOpt(body, { id: "pub", label: "Sala", values: [[true, "Pública (aparece en Salas abiertas)"], [false, "Privada (solo con código)"]] }, { pub: pub }, function (v) { pub = v; try { localStorage.setItem("on_pub", pub ? "1" : "0"); } catch (e) {} });
+        ok.className = "on-btn"; ok.textContent = "Crear sala";
+      }
+    }
     ok.onclick = function () {
+      if (mode === "off") {
+        close(); if (c.solo || c.casino) { openSolo(c); return; }
+        var n = c.bots ? c.bots(optsOff) : c.players(optsOff)[0] - 1; if (room) leaveRoom();
+        var r = new Net.LocalRoom(c.id, optsOff, BOTNAMES.slice(0, Math.max(1, n))); setRoom(r); r.startGame(optsOff); return;
+      }
       ok.disabled = true; ok.textContent = "Creando…"; err.textContent = "";
-      var pr = c.players(opts);
-      var parts = [c.name]; c.options.forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
+      var opts = optsOn, pr = T.players(opts), parts = [T.name]; T.options.forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
       var info = parts.join(" · ").replace(/[^\p{L}\p{N} ·,.:()\-–]/gu, "").slice(0, 60);
-      Net.Room.create(c.id, pr[1], pub, info).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
+      Net.Room.create(T.id, pr[1], pub, info).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
         .catch(function (e) { err.textContent = e.message; ok.disabled = false; ok.textContent = "Crear sala"; });
     };
-    row.appendChild(no); row.appendChild(ok); box.appendChild(row);
+    paint();
   });
 }
 
@@ -278,27 +313,7 @@ function optSummary(r) {
 }
 /* ───────── Contra la compu ───────── */
 var BOTNAMES = ["compu", "compu2", "compu3", "compu4", "compu5"];
-function openLocal(c) {
-  if (!isLogged()) { askLogin("Para jugar " + c.name + " contra la compu necesitás entrar con tu usuario."); return; }
-  var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; });
-  modal(function (box, close) {
-    box.setAttribute("aria-label", c.name + " contra la compu");
-    box.appendChild(el("h3", null, c.name + " · contra la compu")); box.appendChild(el("p", "sub", "Jugás solo contra rivales manejados por la compu. No hace falta internet una vez cargada la página."));
-    (c.options || []).concat(c.botOptions || []).forEach(function (o) {
-      var w = el("div", "on-opt"); w.appendChild(el("span", null, o.label)); var sg = el("div", "on-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", o.label);
-      o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(sg.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; sg.appendChild(b); });
-      w.appendChild(sg); box.appendChild(w);
-    });
-    var row = el("div", "row"), no = el("button", "on-btn ghost", "Cancelar"), ok = el("button", "on-btn green", "¡Jugar!"); no.type = ok.type = "button";
-    no.onclick = close;
-    ok.onclick = function () {
-      var n = c.bots ? c.bots(opts) : c.players(opts)[0] - 1; close();
-      if (room) leaveRoom();
-      var r = new Net.LocalRoom(c.id, opts, BOTNAMES.slice(0, Math.max(1, n))); setRoom(r); r.startGame(opts);
-    };
-    row.appendChild(no); row.appendChild(ok); box.appendChild(row);
-  });
-}
+function openLocal(c) { openPlay(c, "off"); }
 /* ───────── Minijuegos para jugar solo ───────── */
 function soloBest(key, val, low) {
   var k = "so_best_" + key, cur = null; try { cur = localStorage.getItem(k); } catch (e) {} cur = cur == null ? null : +cur;
@@ -369,7 +384,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "11"; }
+function ONV() { return window.ONLINE_V || "12"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();

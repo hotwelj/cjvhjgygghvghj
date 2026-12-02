@@ -130,7 +130,7 @@ Room.prototype._onPeerMsg = function (from, peer, o) {
 };
 Room.prototype._chat = function (from, m) {
   m = String(m == null ? "" : m).slice(0, 140); if (!m.trim()) return;
-  if (this.chatGate) { var why = this.chatGate(from); if (why) { if (from !== this.me) this.sendTo(from, { k: "chatno", why: why }); else this._emit("chatno", why); return; } }   // el juego puede cerrar el chat (ej.: turnos del Impostor)
+  if (this.chatGate) { var why = this.chatGate(from, m); if (why) { if (from !== this.me) this.sendTo(from, { k: "chatno", why: why }); else this._emit("chatno", why); return; } }   // el juego puede cerrar el chat (ej.: turnos del Impostor)
   var now = Date.now(), rl = (this._rl = this._rl || {}), q = (rl[from] = (rl[from] || []).filter(function (t) { return now - t < 6000; }));
   if (q.length >= 6) return; q.push(now);                                                                                         // máximo 6 mensajes cada 6 s por persona
   var msg = { t: "chat", u: from, m: m };

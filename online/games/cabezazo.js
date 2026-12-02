@@ -148,40 +148,133 @@ Host.prototype.onLeave = function (u) {
 Host.prototype.onRejoin = function (u) { if (this.paused === u) { this.paused = null; if (this.ph === "play") { this.ph = "count"; this.phT = 2.2; } this.last = now(); } this.pushFull(); };
 
 
-/* ═════════ Compu ═════════ */
-function Bot(api) { this.api = api; this.i = api.seats.indexOf(api.me); this.team = this.i % 2; this.k = Math.floor(this.i / 2); this.dir = this.team === 0 ? 1 : -1;
-  this.size = Math.ceil((api.seats.length - this.team) / 2); this.prev = null; this.bits = -1; this.kc = 0; this.jc = 0; this.lastSend = 0; this.nSeen = 0; this.cool = 0; this.lag = 0; this.sx = null; this.st = 0; this.back = 0;
-  var dif = (api.opts || {}).dif || "normal"; this.cfg = dif === "facil" ? { lag: 6, pred: 0.05, kick: 0.45, head: 0.4, speedCap: 0.7 } : dif === "dificil" ? { lag: 0, pred: 0.18, kick: 1, head: 1, speedCap: 1 } : { lag: 2, pred: 0.18, kick: 0.85, head: 0.85, speedCap: 1 }; }
+/* ═════════ Compu ═════════
+   Cada compu arranca el partido con una "personalidad" distinta (más atacante, más defensiva, de globo, de cabeza, de amagar)
+   y cada uno o dos segundos elige un plan según cómo viene la jugada: conducir, rematar, globo, cabezazo, defender, contraataque
+   o amague. Predice la trayectoria de la pelota con la misma física del juego, salta a cabecear o a tapar en el momento justo
+   y se adapta al rival: si le meten goles por arriba se para más atrás y salta más; si el rival sale del arco, le patea de lejos. */
+var BOT_CFG = {
+  facil: { lag: 6, hor: 0.3, noise: 80, kick: 0.4, head: 0.3, idle: 0.3, temp: 1.5, adapt: 0, block: 0.15, emerg: 0.35, plans: ["conducir", "remate", "defensa", "globo"] },
+  normal: { lag: 2, hor: 0.8, noise: 26, kick: 0.88, head: 0.8, temp: 0.75, adapt: 0.5, block: 0.55, emerg: 0.75, plans: ["conducir", "remate", "globo", "cabeza", "defensa", "contra", "amague"] },
+  dificil: { lag: 0, hor: 1.2, noise: 6, kick: 1, head: 1, temp: 0.45, adapt: 1, block: 0.95, emerg: 1, plans: ["conducir", "remate", "globo", "cabeza", "defensa", "contra", "amague"] }
+};
+function predictBall(x, y, vx, vy, secs) {        // misma física que step() pero solo la pelota (sin jugadores)
+  var out = [], n = Math.round(secs / DT);
+  for (var s = 1; s <= n; s++) {
+    vy += G_B * DT; vx *= 0.999; vy *= 0.999; x += vx * DT; y += vy * DT;
+    if (y > GROUND - BALL_R) { y = GROUND - BALL_R; if (vy > 0) { vy = -vy * 0.72; if (Math.abs(vy) < 60) vy = 0; } vx *= 0.985; }
+    if (y < BALL_R) { y = BALL_R; if (vy < 0) vy = -vy * 0.6; }
+    if (x < BALL_R) { x = BALL_R; if (vx < 0) vx = -vx * (y > BAR_Y ? 0.25 : 0.7); }
+    if (x > W - BALL_R) { x = W - BALL_R; if (vx > 0) vx = -vx * (y > BAR_Y ? 0.25 : 0.7); }
+    out.push({ t: s * DT, x: x, y: y });
+  }
+  return out;
+}
+function Bot(api) {
+  var R = Math.random; this.api = api; this.i = api.seats.indexOf(api.me); this.team = this.i % 2; this.dir = this.team === 0 ? 1 : -1;
+  this.size = Math.ceil((api.seats.length - this.team) / 2); this.prev = null; this.bits = -1; this.kc = 0; this.jc = 0; this.lastSend = 0; this.coolT = 0; this.kcoolT = 0; this.lag = 0; this.sx = null; this.st = 0; this.stT = 0; this.backT = 0;
+  this.cfg = BOT_CFG[(api.opts || {}).dif] || BOT_CFG.normal;
+  this.pers = { ata: 0.6 + R() * 0.8, def: 0.6 + R() * 0.8, globo: 0.4 + R() * 1.1, cabeza: 0.4 + R() * 1.1, finta: 0.3 + R() * 0.9, lejos: 0.6 + R() * 0.8 };
+  this.mem = { altos: 0, bajos: 0, rivLejos: 0.5, sc: null, nearY: 400 };
+  this.plan = "conducir"; this.planT = 0; this.planAt = 0; this.wob = 0; this.log = {};
+}
+Bot.prototype.choose = function (s, t) {
+  var P = this.pers, c = this.cfg, m = this.mem, u = {}, A = c.adapt;
+  var lateLose = s.diff < 0 && s.left < 30, lateWin = s.diff > 0 && s.left < 25;
+  u.conducir = P.ata * (s.closer ? 1.3 : 0.6) * (s.prog > 0.3 ? 1 : 0.7) * (s.ground ? 1.2 : 0.6);
+  u.remate = P.ata * P.lejos * (s.prog > 0.5 ? 1.3 : 0.45) * (1 + A * (m.rivLejos - 0.4));
+  u.globo = P.globo * (s.rivFront ? 1.4 : 0.45) * (s.ground ? 1.1 : 0.5);
+  u.cabeza = P.cabeza * (s.high ? 1.6 : 0.25);
+  u.defensa = P.def * (s.prog < 0.45 ? 1.4 : 0.5) * (s.closer ? 0.8 : 1.3) * (1 + A * Math.min(1, (m.altos + m.bajos) * 0.25)) + (lateWin ? 0.9 : 0);
+  u.contra = P.def * 0.7 * (s.closer ? 0.3 : 1) * (s.prog < 0.6 ? 1 : 0.4);
+  u.amague = P.finta * (s.closer && s.ground && s.rivNear ? 0.9 : 0.15);
+  if (lateLose) { u.conducir *= 1.5; u.remate *= 1.6; u.defensa *= 0.4; u.contra *= 0.3; }
+  if (s.role === "adelante") { u.defensa *= 0.2; u.contra *= 0.2; u.conducir *= 1.2; }
+  var L = this.log; ["conducir", "remate", "globo", "cabeza", "amague"].forEach(function (k) { u[k] *= Math.exp(Math.min(1, 0.18 * (L["+" + k] || 0)) * A); });   // la jugada que le viene dando goles, la repite más
+  var tot = 0, w = {}; c.plans.forEach(function (k) { w[k] = Math.exp(Math.log(Math.max(0.01, u[k])) / c.temp); tot += w[k]; });
+  var r = Math.random() * tot, pick = c.plans[0]; for (var k2 = 0; k2 < c.plans.length; k2++) { r -= w[c.plans[k2]]; if (r <= 0) { pick = c.plans[k2]; break; } }
+  if (pick !== this.plan) this.planAt = t;
+  this.plan = pick; this.planT = t + 700 + Math.random() * 1100; this.log[pick] = (this.log[pick] || 0) + 1;
+};
 Bot.prototype.recv = function (d) {
   if (!d || d.k !== "s" || !d.p || !d.p[this.i]) return;
-  var t = Date.now(), me = d.p[this.i], b = d.b, pv = this.prev; this.prev = { b: b, t: t };
-  if (d.ph !== "play" || d.over || d.paused) { if (this.bits !== 0) { this.bits = 0; this.send(); } return; }
-  if (this.lag > 0) { this.lag--; return; }                       // reacciona cada ~3 cuadros, como una persona
-  this.lag = this.cfg.lag;
-  var dtv = pv ? Math.max(0.016, (t - pv.t) / 1000) : 0.033, vx = pv ? (b[0] - pv.b[0]) / dtv : 0, vy = pv ? (b[1] - pv.b[1]) / dtv : 0;
-  var dir = this.dir, ownGoal = dir === 1 ? 40 : W - 40, px = b[0] + vx * this.cfg.pred;
-  var tx;
-  var behind = (b[0] - me[0]) * dir < -8;                          // la pelota quedó a mi espalda
-  var back = false, self = this;
-  if (this.size > 1) d.p.forEach(function (q, j) { if (j !== self.i && j % 2 === self.team) { var mine = (me[0] - ownGoal) * dir, his = (q[0] - ownGoal) * dir; if (mine < his - 4 || (Math.abs(mine - his) <= 4 && self.i > j)) back = true; } });
-  if (back && (b[0] - ownGoal) * dir > 320) tx = ownGoal + dir * 150;   // el de más atrás cuida el arco
-  else if (behind) tx = px - dir * 70;
-  else tx = px - dir * 24;
+  var t = Date.now(), me = d.p[this.i], b = d.b, pv = this.prev, c = this.cfg, self = this; this.prev = { b: b, me: me, t: t, p: d.p };
+  // adaptación: cómo fueron los goles en contra
+  if (d.sc) { var rv = 1 - this.team; if (this.mem.sc && d.sc[this.team] > this.mem.sc[this.team]) this.log["+" + this.lastPlan] = (this.log["+" + this.lastPlan] || 0) + 1;
+    if (this.mem.sc && d.sc[rv] > this.mem.sc[rv]) { this.log["-" + this.lastPlan] = (this.log["-" + this.lastPlan] || 0) + 1; if (this.mem.nearY < BAR_Y + 70) this.mem.altos++; else this.mem.bajos++; } this.mem.sc = d.sc.slice(); }
+  if (d.ph !== "play" || d.over || d.paused) { if (this.bits !== 0) { this.bits = 0; this.send(); } this.plan = null; return; }
+  if (this.lag > 0) { this.lag--; return; } this.lag = c.lag;
+  var dtv = pv ? Math.max(0.016, (t - pv.t) / 1000) : 0.033, vx = pv ? (b[0] - pv.b[0]) / dtv : 0, vy = pv ? (b[1] - pv.b[1]) / dtv : 0, mvx = pv ? (me[0] - pv.me[0]) / dtv : 0;
+  var dir = this.dir, ownGoal = dir === 1 ? 30 : W - 30, rivGoal = W - ownGoal;
+  if (Math.abs(b[0] - ownGoal) < 170) this.mem.nearY = b[1];
+  var path = predictBall(b[0], b[1], vx, vy, c.hor);
+  // rival más cercano a la pelota y compañero
+  var riv = null, rd = 1e9, mate = null, role = null;
+  d.p.forEach(function (q, j) { if (j === self.i) return; if (j % 2 !== self.team) { var dd = Math.abs(q[0] - b[0]); if (dd < rd) { rd = dd; riv = q; } } else mate = q; });
+  if (riv) this.mem.rivLejos = this.mem.rivLejos * 0.995 + 0.005 * (Math.abs(riv[0] - rivGoal) > 330 ? 1 : 0);
+  if (mate) { var mine = (me[0] - ownGoal) * dir, his = (mate[0] - ownGoal) * dir; role = (mine < his - 4 || (Math.abs(mine - his) <= 4 && this.i > d.p.indexOf(mate))) ? "atras" : "adelante"; }
+  var s = { prog: (b[0] - ownGoal) * dir / (W - 60), closer: Math.abs(me[0] - b[0]) < rd - 30, ground: b[1] > GROUND - 80 && Math.abs(vy) < 300,
+    high: path.slice(0, 36).some(function (q) { return q.y < 400 && q.y > 250; }), rivFront: riv && (riv[0] - me[0]) * dir > 0 && (riv[0] - b[0]) * dir > -10 && Math.abs(riv[0] - b[0]) < 190,
+    rivNear: rd < 160, diff: d.sc ? d.sc[this.team] - d.sc[1 - this.team] : 0, left: (d.tm || 900) / 10, role: role };
+  this.lastPlan = this.plan || this.lastPlan;
+  if (!this.plan || t > this.planT || (s.prog < 0.2 && vx * dir < -250 && this.plan !== "defensa" && Math.random() < 0.5)) this.choose(s, t);
+  var behind = (b[0] - me[0]) * dir < -8, tx = me[0], plan = this.plan, kickOk = false, lob = null, el = t - this.planAt;
+  // intercepción: primer punto alcanzable con la pelota abajo (para el pie)
+  var inter = null; for (var k = 0; k < path.length; k++) { var q = path[k]; if (q.y < GROUND - 75) continue; var sx = q.x - dir * 30; if (Math.abs(sx - me[0]) / SPEED + 0.06 <= q.t) { inter = q; break; } }
+  var chase = inter ? inter.x : (path[Math.min(path.length - 1, 12)] || { x: b[0] }).x;
+  if (plan === "conducir") { tx = behind ? chase - dir * 80 : chase - dir * 34; kickOk = (rivGoal - b[0]) * dir < 300 * this.pers.lejos || s.rivFront; lob = s.rivFront ? true : null; }
+  else if (plan === "remate") { tx = behind ? chase - dir * 80 : chase - dir * 30; kickOk = true; lob = null; }
+  else if (plan === "globo") { tx = behind ? chase - dir * 80 : chase - dir * 32; kickOk = s.rivFront || (rivGoal - b[0]) * dir < 420; lob = true; }
+  else if (plan === "cabeza") { var air = null; for (var a = 1; a < Math.min(path.length, 33); a++) { var qa = path[a]; if (qa.y < 410 && qa.y > 255 && qa.y > path[a - 1].y && Math.abs(qa.x - dir * 12 - me[0]) / SPEED <= qa.t) { air = qa; break; } }
+    if (air && (air.x - me[0]) * dir > -40) tx = air.x - dir * 12; else { plan = "remate"; tx = behind ? chase - dir * 80 : chase - dir * 30; } kickOk = true; }
+  else if (plan === "defensa") { var dist = (b[0] - ownGoal) * dir; if (dist > 520 - this.mem.altos * 25 * c.adapt) tx = ownGoal + dir * 300; else { tx = behind ? b[0] - dir * 60 : chase - dir * 26; kickOk = true; } }
+  else if (plan === "contra") { tx = ownGoal + dir * 330; if (riv && (riv[0] - b[0]) * dir < -30 || s.closer && s.prog > 0.3) { this.plan = "conducir"; this.planAt = t; tx = chase - dir * 34; } kickOk = (rivGoal - b[0]) * dir < 380; }
+  else if (plan === "amague") { if (el < 420) tx = b[0] - dir * 115; else if (el < 700) tx = b[0] - dir * 175; else { tx = chase - dir * 30; kickOk = true; lob = Math.random() < 0.5 ? null : true; } }
+  // de a dos: el de más atrás hace de arquero mientras la pelota esté lejos (sale cuando se acerca o cuando le conviene)
+  if (role === "atras" && (b[0] - ownGoal) * dir > 300 + this.pers.def * 40) { tx = ownGoal + dir * (140 + 30 * this.pers.ata); kickOk = true; }
+  // con el rival encima no hay tiempo para elegir: se la saca de encima como sea
+  var press = rd < 150 + (c.adapt * 40);
+  if (press) { kickOk = true; if (lob === true && !s.rivFront) lob = null; }
+  // emergencia: la pelota va derecho a mi arco
+  var danger = path.some(function (q) { return (q.x - ownGoal) * dir < 40 && q.y > BAR_Y + BAR_H; });
+  if (danger && Math.random() < c.emerg) { tx = inter ? inter.x - dir * 24 : ownGoal + dir * 70; kickOk = true; lob = null; }
   // anti-trabe: si la pelota no se mueve hace rato, me abro y vuelvo a entrar con salto
-  if (Math.abs(b[0] - (this.sx == null ? -999 : this.sx)) < 28) this.st++; else { this.sx = b[0]; this.st = 0; }
-  if (this.st > 14) { this.back = 7; this.st = 0; }
-  if (this.back > 0) { this.back--; tx = b[0] - dir * 130; if (this.back === 0) { this.jc++; this.cool = 6; } }
-  // si la pelota viene fuerte hacia mi arco, me pongo en el medio
-  if (vx * dir < -500 && (b[0] - ownGoal) * dir < 360) tx = dir === 1 ? Math.min(b[0] - 30, ownGoal + 110) : Math.max(b[0] + 30, ownGoal - 110);
-  var bits = 0, dx = tx - me[0];
-  if (dx > 12) bits |= 2; else if (dx < -12) bits |= 1;
-  if (this.cfg.speedCap < 1 && Math.random() > this.cfg.speedCap) bits &= 4;   // fácil: se queda quieto un rato de vez en cuando
-  var hx = b[0] - me[0], hy = me[1] - b[1];
-  if (this.cool > 0) this.cool--;
-  if (this.cool <= 0 && Math.abs(hx) < 85 && hy > 75 && hy < 230 && vy > -150 && !behind && Math.random() < this.cfg.head) { this.jc++; this.cool = 8; }   // cabezazo
-  var fx = me[0] + dir * 32, fy = me[1] - 22, kdx = b[0] - fx, kdy = b[1] - fy;
-  if (kdx * kdx + kdy * kdy < 56 * 56 && !behind && Math.random() < this.cfg.kick) this.kc++;
-  if (behind && Math.abs(hx) < 50 && hy < 60 && this.cool <= 0 && Math.random() < 0.3) { this.jc++; this.cool = 10; }   // saltar por encima
+  if (Math.abs(b[0] - (this.sx == null ? -999 : this.sx)) < 28) { if (!this.st) { this.st = 1; this.stT = t; } } else { this.sx = b[0]; this.st = 0; }
+  if (this.st > 0 && t - this.stT > 1400) { this.backT = t + 600; this.st = 0; }
+  if (this.backT) { tx = b[0] - dir * 130; if (t > this.backT) { this.backT = 0; this.jc++; this.coolT = t + 200; } }
+  // fácil/normal: puntería y posición con error que va variando
+  this.wob += (Math.random() - 0.5) * c.noise * 0.6; this.wob *= 0.85; tx += this.wob;
+  var bits = 0, dxm = tx - me[0];
+  if (dxm > 10) bits |= 2; else if (dxm < -10) bits |= 1;
+  if (c.idle && Math.random() < c.idle) bits = 0;                              // fácil: se distrae de vez en cuando
+  // cabezazo / tapada: salto si con el salto la cabeza llega a la pelota en el momento justo
+  if (!(t < this.coolT) && path.length) {
+    for (var tau = 0.1; tau <= 0.42; tau += 0.033) {
+      var qi = path[Math.min(path.length - 1, Math.round(tau / DT) - 1)]; if (!qi) break;
+      var hx = me[0] + mvx * tau * 0.6, hy = GROUND - 58 - (JUMP_V * tau - 0.5 * G_P * tau * tau);
+      var ddx = qi.x - hx, ddy = qi.y - hy;
+      if (ddx * ddx + ddy * ddy < 40 * 40) {
+        var useful = (qi.x - hx) * dir > -14 || danger;                       // que la pelota salga para adelante (o tapar)
+        var p = plan === "cabeza" ? c.head : danger ? c.block : c.head * 0.7;
+        if (useful && Math.random() < p) { this.jc++; this.coolT = t + 300; }
+        break;
+      }
+    }
+  }
+  // patada: si la pelota va a pasar por el pie en la ventana de la patada
+  if (!(t < this.kcoolT) && !behind) {
+    for (var tk = 0; tk <= 0.2; tk += 0.033) {
+      var qk = tk === 0 ? { x: b[0], y: b[1] } : path[Math.min(path.length - 1, Math.round(tk / DT) - 1)]; if (!qk) break;
+      var fx = me[0] + mvx * tk + dir * 32, fy = me[1] - 22, kx = qk.x - fx, ky = qk.y - fy;
+      if (kx * kx + ky * ky < 42 * 42) {
+        var isLob = qk.y >= me[1] - 46;                                          // pelota baja = globo, a media altura = remate
+        var want = kickOk && (lob === null || lob === isLob || danger);
+        if (want && Math.random() < c.kick) { this.kc++; this.kcoolT = t + 170; }
+        break;
+      }
+    }
+  }
+  if (behind && Math.abs(b[0] - me[0]) < 50 && me[1] - b[1] < 60 && !(t < this.coolT) && Math.random() < 0.3) { this.jc++; this.coolT = t + 330; }   // saltar por encima
   var changed = bits !== this.bits || this.kc !== this.skc || this.jc !== this.sjc;
   this.bits = bits; if (changed || t - this.lastSend > 250) this.send();
 };
