@@ -7,9 +7,9 @@
 <meta name="description" content="Jugá truco, generala, batalla naval y más con tus amigos, sin descargar nada. Creá una sala y pasales el código.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.imgur.com; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
 <meta name="referrer" content="same-origin">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261202">
 <link rel="icon" href="https://i.imgur.com/b2VC5I9.png" type="image/png">
-<link rel="stylesheet" href="online/online.css?v=5">
+<link rel="stylesheet" href="online/online.css?v=9">
 </head>
 <body class="on-body">
 <div class="header">
@@ -40,7 +40,7 @@
 
     <div id="home-login" class="on-login on-hidden">
       <h2>Iniciá sesión para jugar</h2>
-      <p>Usás tu mismo usuario de Juegos Sort: así tus amigos te ven con tu nombre.</p>
+      <p>Usás tu mismo usuario de Juegos Sort: así tus amigos te ven con tu nombre. Con tu cuenta jugás online, contra la compu y los minijuegos.</p>
       <form id="lg-form" autocomplete="on">
         <input id="lg-user" type="text" placeholder="Usuario" autocomplete="username" maxlength="20" aria-label="Usuario">
         <input id="lg-pass" type="password" placeholder="Contraseña" autocomplete="current-password" maxlength="100" aria-label="Contraseña">
@@ -49,15 +49,28 @@
       </form>
     </div>
 
-    <div id="home-main" class="on-hidden">
+    <div id="home-main">
       <form id="join-form" class="on-join" autocomplete="off">
         <label for="join-code">¿Tenés un código de sala?<small id="join-hint">Pedile el código de 5 letras al host.</small></label>
         <input id="join-code" class="on-codeinput" type="text" inputmode="text" maxlength="5" placeholder="•••••" autocapitalize="characters" spellcheck="false" aria-describedby="join-err">
         <button id="join-btn" class="on-btn green" type="submit">Entrar</button>
         <p id="join-err" class="on-err" role="alert" style="flex-basis:100%;margin:0"></p>
       </form>
-      <h2 class="on-h2">Elegí un juego para crear una sala</h2>
+      <section id="rooms-box" class="on-rooms on-hidden" aria-labelledby="rooms-title">
+        <div class="on-rooms-h"><h2 class="on-h2" id="rooms-title">Salas abiertas <span id="rooms-count" class="on-rooms-n"></span></h2><button id="rooms-refresh" class="on-link" type="button">Actualizar</button></div>
+        <p class="on-rooms-sub">Gente esperando para jugar ahora. Entrá con un toque (los filtros de abajo también filtran esta lista).</p>
+        <div id="rooms-list" class="on-rooms-list" aria-live="polite"></div>
+      </section>
+      <div class="on-findbar" role="search">
+        <div class="on-search"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="Buscar juego… (truco, dados, cartas)" aria-label="Buscar juego" maxlength="40" autocomplete="off"></div>
+        <div class="on-fgroup" role="group" aria-label="Cómo querés jugar" id="f-modo"></div>
+        <div class="on-fgroup" role="group" aria-label="Tipo de juego" id="f-cat"></div>
+        <label class="on-fsel">Jugadores <select id="f-jug" aria-label="Cantidad de jugadores"><option value="">Cualquiera</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5 o más</option></select></label>
+        <button type="button" class="on-link on-hidden" id="f-reset">Limpiar filtros</button>
+      </div>
+      <h2 class="on-h2" id="grid-title">Elegí un juego</h2>
       <div id="grid" class="on-grid"></div>
+      <p id="grid-empty" class="on-empty on-hidden">No hay juegos con esos filtros. <button type="button" class="on-link" id="f-clear">Limpiar filtros</button></p>
     </div>
   </section>
 
@@ -111,6 +124,7 @@
       </aside>
     </div>
   </section>
+  <p class="on-credits">Cartas españolas: baraja de <a href="https://commons.wikimedia.org/wiki/User:Basquetteur" target="_blank" rel="noopener">Basquetteur</a> (Wikimedia Commons), licencia <a href="https://creativecommons.org/licenses/by-sa/3.0/deed.es" target="_blank" rel="noopener">CC BY-SA 3.0</a>, adaptada (pasada a imagen y con fondo de carta). Cartas francesas: <a href="https://github.com/notpeter/Vector-Playing-Cards" target="_blank" rel="noopener">Vector Playing Cards</a> de Byron Knoll (dominio público).</p>
 </main>
 
 <div id="bubbles" class="on-bubbles on-hidden" aria-live="polite"></div>
@@ -119,9 +133,9 @@
   <button id="quick-fab" class="fab" type="button" aria-label="Frases rápidas" aria-expanded="false" aria-haspopup="true">💬</button>
 </div>
 
-<script src="online/net.js?v=5"></script>
-<script src="online/catalog.js?v=5"></script>
-<script src="online/cartas.js?v=5"></script>
-<script src="online/app.js?v=5"></script>
+<script src="online/net.js?v=9"></script>
+<script src="online/catalog.js?v=9"></script>
+<script src="online/cartas.js?v=9"></script>
+<script src="online/app.js?v=9"></script>
 </body>
 </html>

@@ -137,3 +137,25 @@
 .encA-chipbtn{background:#0f172a;color:#93c5fd;border:1px solid #334155;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;font-weight:600}
 .encA-chipbtn:hover{border-color:#3b82f6}
 @media (prefers-reduced-motion:reduce){.enc-fin .enc-w,.enc-deadline,.enc-win.on,.enc-win.on .enc-trophy,.enc-coin,.enc-fin-res.lit .enc-row.win .enc-crown svg,.encA-live{animation:none!important}.enc-win{opacity:1!important;transform:none!important}.enc-fin-res .enc-row,.enc-fin-res .enc-fill::after,.enc-crown{transition:none!important}}
+/* ── Cartel de Juegos online (home) ── */
+.online-promo{display:flex;align-items:stretch;gap:0;margin:6px 0 26px;border-radius:18px;overflow:hidden;text-decoration:none;color:#fff;background:linear-gradient(120deg,#1e3a8a 0%,#4338ca 48%,#7c3aed 100%);box-shadow:0 10px 30px rgba(67,56,202,.35);position:relative;transition:transform .2s ease,box-shadow .2s ease;isolation:isolate}
+.online-promo::before{content:"";position:absolute;inset:-40% -10% auto auto;width:340px;height:340px;background:radial-gradient(circle,rgba(56,189,248,.45),transparent 65%);z-index:-1}
+.online-promo:hover{transform:translateY(-3px);box-shadow:0 16px 38px rgba(67,56,202,.45)}
+.online-promo:focus-visible{outline:3px solid #fbbf24;outline-offset:3px}
+.op-txt{text-align:left;flex:1 1 55%;padding:22px 26px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.op-badge{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);padding:4px 10px;border-radius:999px}
+.op-badge i{width:8px;height:8px;border-radius:50%;background:#4ade80;box-shadow:0 0 0 0 rgba(74,222,128,.7);animation:opPulse 1.8s infinite}
+@keyframes opPulse{70%{box-shadow:0 0 0 8px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+.op-title{font-size:clamp(20px,2.6vw,27px);font-weight:900;line-height:1.15}
+.op-sub{font-size:14px;line-height:1.5;opacity:.92;max-width:560px}
+.op-cta{align-self:flex-start;margin-top:4px;background:#fbbf24;color:#1f2937;font-weight:900;font-size:14px;padding:9px 18px;border-radius:12px;box-shadow:0 4px 0 #b45309;transition:transform .15s}
+.online-promo:hover .op-cta{transform:translateX(3px)}
+.op-art{flex:0 0 40%;position:relative;min-height:170px}
+.op-art img{position:absolute;width:62%;height:auto;aspect-ratio:400/180;object-fit:cover;border-radius:12px;box-shadow:0 8px 20px rgba(0,0,0,.4);border:2px solid rgba(255,255,255,.7)}
+.op-art img:nth-child(1){top:14%;left:4%;transform:rotate(-7deg)}
+.op-art img:nth-child(2){top:8%;right:6%;transform:rotate(6deg)}
+.op-art img:nth-child(3){bottom:8%;left:22%;transform:rotate(-1deg);z-index:1}
+@media (max-width:720px){.online-promo{flex-direction:column}.op-art{min-height:150px;order:-1;flex-basis:auto}.op-txt{padding:18px;text-align:center;align-items:center}.op-badge,.op-cta{align-self:center}}
+@media (prefers-reduced-motion:reduce){.op-badge i{animation:none}.online-promo,.op-cta{transition:none}}
+.nav-online-hl{position:relative;font-weight:800!important;background:linear-gradient(120deg,rgba(124,58,237,.35),rgba(56,189,248,.3));border:1px solid rgba(255,255,255,.3);border-radius:999px;padding-left:12px!important;padding-right:12px!important}
+.nav-new{margin-left:6px;font-size:9px;font-weight:900;letter-spacing:.06em;background:#fbbf24;color:#1f2937;padding:2px 5px;border-radius:5px;vertical-align:2px}
