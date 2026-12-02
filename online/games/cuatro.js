@@ -71,7 +71,7 @@ View.prototype.paintGhost = function () {
   var g = this.ghost; if (!this.myTurn() || drop(this.last.board, this.hover) < 0) { g.style.opacity = "0"; return; }
   g.style.gridColumn = String(this.hover + 1); g.style.background = COL[this.mySeat()]; g.style.opacity = ".35";
 };
-function piece(m, row, anim) { return '<i class="c4-p' + (anim ? " drop" : "") + '" style="background:' + COL[m - 1] + ';--r:' + (row + 1) + '"></i>'; }
+function piece(m, row, anim) { return '<i class="c4-p ' + (m === 1 ? "r" : "y") + (anim ? " drop" : "") + '" style="--r:' + (row + 1) + '"></i>'; }
 View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var api = this.api, prev = this.last; this.last = d;
   var my = this.mySeat(), myTurn = this.myTurn(), newGame = prev && prev.n !== d.n;
@@ -99,10 +99,44 @@ View.prototype.final = function (d, my) {
   b.appendChild(el("h3", null, d.over.w === my ? "¡Ganaste!" : "Perdiste"));
   b.appendChild(el("p", null, (d.over.forfeit ? "Tu rival se fue. " : "") + "Resultado final: " + d.score[0] + " – " + d.score[1] + " (@" + api.seats[0] + " – @" + api.seats[1] + ")"));
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
 View.prototype.destroy = function () {};
-root.OnlineGames.register("cuatro", { Host: Host, View: View });
+/* ── Compu: negamax con poda alfa-beta (profundidad 5) ── */
+function evalWin(b, m) {
+  var sc = 0, o = m === 1 ? 2 : 1, r, c, dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  for (c = 0; c < W; c++) for (r = 0; r < H; r++) if (b[r * W + 3] === m && c === 3) sc += 3;
+  for (r = 0; r < H; r++) for (c = 0; c < W; c++) for (var d = 0; d < 4; d++) {
+    var dr = dirs[d][0], dc = dirs[d][1], er = r + dr * 3, ec = c + dc * 3; if (er < 0 || er >= H || ec < 0 || ec >= W) continue;
+    var mine = 0, his = 0; for (var k = 0; k < 4; k++) { var v = b[(r + dr * k) * W + c + dc * k]; if (v === m) mine++; else if (v === o) his++; }
+    if (his === 0) sc += mine === 3 ? 6 : mine === 2 ? 2 : 0; else if (mine === 0) sc -= his === 3 ? 8 : his === 2 ? 2 : 0;
+  }
+  return sc;
+}
+var ORDER = [3, 2, 4, 1, 5, 0, 6];
+function negamax(b, depth, a, be, m) {
+  var o = m === 1 ? 2 : 1, any = false;
+  if (depth === 0) return evalWin(b, m);
+  for (var k = 0; k < 7; k++) { var c = ORDER[k], r = drop(b, c); if (r < 0) continue; any = true;
+    b[r * W + c] = m; var v = lineAt(b, r, c) ? 1000 + depth : -negamax(b, depth - 1, -be, -a, o); b[r * W + c] = 0;
+    if (v > a) a = v; if (a >= be) break; }
+  return any ? a : 0;
+}
+function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; var d = (api.opts || {}).dif; this.cfg = d === "facil" ? { depth: 2, rnd: 0.35, noise: 6 } : d === "dificil" ? { depth: 7, rnd: 0, noise: 0.5 } : { depth: 4, rnd: 0.1, noise: 1.5 }; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.over || d.paused || d.turn !== this.seat) return;
+  var key = d.n + ":" + d.last; if (key === this.key) return; this.key = key;
+  var b = d.board.slice(), m = this.seat + 1, o = m === 1 ? 2 : 1, best = -1e9, opts = [];
+  var cfg = this.cfg, depth = cfg.depth;
+  if (Math.random() < cfg.rnd) { var ok = ORDER.filter(function (c) { return drop(b, c) >= 0; }); if (ok.length) { this.api.act({ k: "m", c: ok[Math.floor(Math.random() * ok.length)] }); return; } }
+  for (var k = 0; k < 7; k++) { var c = ORDER[k], r = drop(b, c); if (r < 0) continue;
+    b[r * W + c] = m; var v = lineAt(b, r, c) ? 5000 : -negamax(b, depth - 1, -1e9, 1e9, o); b[r * W + c] = 0;
+    v += Math.random() * cfg.noise;
+    if (v > best) { best = v; opts = [c]; } }
+  if (opts.length) this.api.act({ k: "m", c: opts[0] });
+};
+core.Bot = Bot;
+root.OnlineGames.register("cuatro", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

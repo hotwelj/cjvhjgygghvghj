@@ -40,25 +40,22 @@ function View(root, api) {
   var w = el("div", "g-wrap"); w.style.position = "relative";
   var top = el("div", "g-top"); this.pl = api.seats.map(function (u, i) {
     var c = el("div", "g-player"); c.appendChild(api.avatar(u)); var t = el("div"); var nm = el("div", "nm", "@" + u + (u === api.me ? " (vos)" : "")); var pt = el("div", "pt", ""); t.appendChild(nm); t.appendChild(pt); c.appendChild(t);
-    var mk = el("span"); mk.innerHTML = i === 0 ? '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 5l14 14M19 5L5 19" stroke="#2563eb" stroke-width="4" stroke-linecap="round"/></svg>' : '<svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#e11d48" stroke-width="4"/></svg>'; c.appendChild(mk);
+    var mk = el("span"); mk.innerHTML = '<img src="online/img/ttt_' + (i === 0 ? "x" : "o") + '.webp?v=1" alt="" width="28" height="28">'; c.appendChild(mk);
     c._pt = pt; top.appendChild(c); return c;
   });
   this.info = el("div", "pt"); this.info.style.cssText = "text-align:center;font-size:12px;color:var(--text-muted);font-weight:700;margin:-4px 0 6px";
   this.status = el("div", "g-status"); this.status.setAttribute("aria-live", "polite");
-  var bw = el("div"); bw.style.cssText = "display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:360px;margin:8px auto 4px;aspect-ratio:1";
+  var bw = el("div", "ttt-board");
   bw.setAttribute("role", "grid"); bw.setAttribute("aria-label", "Tablero de Ta-Te-Ti");
   this.cells = []; for (var i = 0; i < 9; i++) (function (i) {
-    var b = el("button"); b.type = "button"; b.style.cssText = "border:none;border-radius:16px;background:var(--bg-input);cursor:pointer;display:grid;place-items:center;padding:0;border:2px solid var(--border-input);transition:transform .15s,background .2s,border-color .2s;aspect-ratio:1";
+    var b = el("button", "ttt-c"); b.type = "button";
     b.setAttribute("aria-label", "Casilla " + (Math.floor(i / 3) + 1) + "," + (i % 3 + 1) + ", vacía");
     b.onclick = function () { api.act({ k: "m", i: i }); }; bw.appendChild(b); self.cells.push(b);
   })(i);
   w.appendChild(top); w.appendChild(this.info); w.appendChild(this.status); w.appendChild(bw);
   this.ov = null; this.w = w; root.appendChild(w);
 }
-function mark(m) {
-  return m === 1 ? '<svg viewBox="0 0 24 24" width="62%" height="62%" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" stroke="#2563eb" stroke-width="3.4" stroke-linecap="round" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:1;animation:tttDraw .35s ease forwards"/></svg>'
-    : '<svg viewBox="0 0 24 24" width="62%" height="62%" aria-hidden="true"><circle cx="12" cy="12" r="7.2" fill="none" stroke="#e11d48" stroke-width="3.4" pathLength="1" style="stroke-dasharray:1;stroke-dashoffset:1;animation:tttDraw .4s ease forwards"/></svg>';
-}
+function mark(m) { return '<img class="ttt-m" src="online/img/ttt_' + (m === 1 ? "x" : "o") + '.webp?v=1" alt="" draggable="false">'; }
 View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var api = this.api, prev = this.last; this.last = d;
   var mySeat = api.seats.indexOf(api.me), myTurn = d.turn === mySeat && !d.over && !d.paused;
@@ -66,9 +63,7 @@ View.prototype.recv = function (d) {
     var c = this.cells[i], m = d.board[i], pm = prev ? prev.board[i] : 0;
     if (m !== pm || !prev) { c.innerHTML = m ? mark(m) : ""; if (m && prev) api.sfx("place"); }
     c.disabled = !!m || !myTurn; c.style.cursor = c.disabled ? "default" : "pointer";
-    c.style.background = (d.line && d.line.indexOf(i) > -1) ? "var(--tag-bg)" : "var(--bg-input)";
-    c.style.borderColor = (d.line && d.line.indexOf(i) > -1) ? (m === 1 ? "#2563eb" : "#e11d48") : "var(--border-input)";
-    c.style.animation = (d.line && d.line.indexOf(i) > -1) ? "tttWin .6s ease 2" : "none";
+    c.classList.toggle("win", !!(d.line && d.line.indexOf(i) > -1));
     c.setAttribute("aria-label", "Casilla " + (Math.floor(i / 3) + 1) + "," + (i % 3 + 1) + ", " + (m === 1 ? "equis" : m === 2 ? "círculo" : "vacía"));
   }
   for (var s = 0; s < 2; s++) { this.pl[s].classList.toggle("turn", d.turn === s && !d.over && !d.paused); this.pl[s]._pt.textContent = d.score[s] + (d.score[s] === 1 ? " victoria" : " victorias"); }
@@ -88,11 +83,29 @@ View.prototype.final = function (d, mySeat) {
   var won = d.over.w === mySeat;
   b.appendChild(el("h3", null, won ? "¡Ganaste!" : "Perdiste")); b.appendChild(el("p", null, (d.over.forfeit ? "Tu rival se fue. " : "") + "Resultado final: " + d.score[0] + " – " + d.score[1] + " (@" + api.seats[0] + " – @" + api.seats[1] + ")"));
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov;
   var f = b.querySelector("button"); if (f) f.focus();
 };
 View.prototype.destroy = function () {};
-window.OnlineGames.register("tateti", { Host: Host, View: View });
+/* ── Compu: minimax con un toque de error para que se pueda ganar ── */
+function mm(b, me, cur) {
+  var w = winner(b); if (w) return w.m === me ? 10 : -10; if (b.every(Boolean)) return 0;
+  var best = cur === me ? -99 : 99;
+  for (var i = 0; i < 9; i++) if (!b[i]) { b[i] = cur; var v = mm(b, me, cur === 1 ? 2 : 1); b[i] = 0; v += v > 0 ? -1 : v < 0 ? 1 : 0; best = cur === me ? Math.max(best, v) : Math.min(best, v); }
+  return best;
+}
+function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; this.err = { facil: 0.55, normal: 0.2, dificil: 0 }[(api.opts || {}).dif] ; if (this.err == null) this.err = 0.2; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.over || d.paused || d.turn !== this.seat) return;
+  var key = d.n + ":" + d.board.join(""); if (key === this.key) return; this.key = key;
+  var b = d.board.slice(), me = this.seat + 1, free = [], i;
+  for (i = 0; i < 9; i++) if (!b[i]) free.push(i);
+  var pick;
+  if (Math.random() < this.err) pick = free[Math.floor(Math.random() * free.length)];
+  else { var best = -99, opts = []; free.forEach(function (i) { b[i] = me; var v = mm(b, me, me === 1 ? 2 : 1); b[i] = 0; if (v > best) { best = v; opts = [i]; } else if (v === best) opts.push(i); }); pick = opts[Math.floor(Math.random() * opts.length)]; }
+  this.api.act({ k: "m", i: pick });
+};
+window.OnlineGames.register("tateti", { Host: Host, View: View, Bot: Bot });
 })();

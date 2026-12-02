@@ -87,10 +87,36 @@ Host.prototype.onLeave = function (u) {
 };
 Host.prototype.onRejoin = function (u) { if (this.paused === u) this.paused = null; this.push(); };
 
-if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host }; return; }
+
+/* ── Compu: levanta la mejor jugada; si no puede, tira la carta que menos le regala al rival ── */
+function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; this.dif = (api.opts || {}).dif || "normal"; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.ph !== "play" || d.paused || d.turn !== this.seat || !d.hand.length) return;
+  var key = d.hid + ":" + d.hand.join(",") + ":" + d.table.join(","); if (key === this.key) return; this.key = key;
+  var mv = bestMove(d.table, d.hand), dif = this.dif;
+  if (dif !== "dificil" && mv && Math.random() < (dif === "facil" ? 0.7 : 0.2)) {   // no siempre ve la mejor: agarra una combinación cualquiera
+    var all = []; d.hand.forEach(function (c) { combos(d.table, c).forEach(function (p) { all.push({ card: c, pick: p }); }); });
+    if (dif === "facil" && Math.random() < 0.25) all = [];                         // y a veces ni la ve
+    if (all.length) { var m = all[Math.floor(Math.random() * all.length)]; this.api.act({ k: "play", c: m.card, pick: m.pick }); return; }
+    if (dif === "facil") { this.api.act({ k: "play", c: d.hand[Math.floor(Math.random() * d.hand.length)], pick: [] }); return; }
+  }
+  if (mv) { this.api.act({ k: "play", c: mv.card, pick: mv.pick }); return; }
+  var bestC = null, bp = 1e9;
+  d.hand.forEach(function (c) {
+    var t = d.table.concat([c]), sum = t.reduce(function (a, x) { return a + val(x); }, 0), p = 0;
+    var need = 15 - sum; if (need >= 1 && need <= 10) p += 60;          // el rival podría hacer escoba
+    for (var v = 1; v <= 10; v++) if (combos(t, v <= 7 ? v + "e" : v + 2 + "e").length) p += 4;   // cuántas cartas del rival levantan algo
+    if (dif === "facil") p = Math.random() * 50;
+    if (c === "7o") p += 80; if (num(c) === 7) p += 25; if (suit(c) === "o") p += 8;
+    p += val(c) * 0.4;
+    if (p < bp) { bp = p; bestC = c; }
+  });
+  this.api.act({ k: "play", c: bestC, pick: [] });
+};
+if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host, Bot: Bot }; return; }
 
 /* ── Vista ── */
-var SC = window.SpanishCards;
+var SC = window.SpanishCards; SC.preload();
 function View(root, api) {
   var el = api.el, self = this; this.api = api; this.my = api.seats.indexOf(api.me); this.op = 1 - this.my; this.last = null; this.ov = null; this.selC = null; this.selT = [];
   var w = el("div", "g-wrap es"); w.style.position = "relative";
@@ -185,10 +211,10 @@ View.prototype.final = function (d) {
   api.sfx(won ? "win" : "lose"); b.appendChild(el("h3", null, won ? "¡Ganaste!" : "Perdiste"));
   b.appendChild(el("p", null, (d.over.forfeit ? "Tu rival se fue. " : "") + "Resultado: @" + api.seats[0] + " " + d.score[0] + " – " + d.score[1] + " @" + api.seats[1]));
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov;
 };
 View.prototype.destroy = function () { clearTimeout(this.ft); };
-root.OnlineGames.register("escoba", { Host: Host, View: View });
+root.OnlineGames.register("escoba", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

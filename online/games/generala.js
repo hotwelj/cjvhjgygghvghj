@@ -72,11 +72,63 @@ Host.prototype.onLeave = function (u) {
 };
 Host.prototype.onRejoin = function (u) { if (this.paused === u) this.paused = null; this.push(); };
 
-if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host }; return; }
+
+/* ── Compu: guarda lo que más se repite (o la escalera) y anota donde más rinde ── */
+function botUtil(cat, v, sh) {
+  if (/^[1-6]$/.test(cat)) return v - 2.2 * +cat;
+  if (cat === "gen") return v > 0 ? 200 : -9;
+  if (cat === "doble") return v > 0 ? 300 : -3;
+  return v > 0 ? v * 0.8 : -({ esc: 14, full: 16, poker: 12 })[cat];
+}
+function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; this.dif = (api.opts || {}).dif || "normal"; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.over || d.paused || d.turn !== this.seat) return;
+  var key = d.rid + ":" + d.rolls; if (key === this.key) return; this.key = key;
+  var api = this.api, sh = d.sheets[this.seat], mode = d.mode;
+  if (d.rolls === 0) { api.act({ k: "roll" }); return; }
+  var dice = d.dice, first = d.rolls === 1, best = null;
+  var dif = this.dif;
+  CATS.forEach(function (c) { if (sh[c.id] !== null) return; var v = value(c.id, dice, first, sh, mode), u = dif === "facil" ? v + Math.random() * 3 : botUtil(c.id, v, sh); if (!best || u > best.u) best = { cat: c.id, v: v, u: u }; });
+  if (!best) return;
+  if (dif === "dificil" && d.rolls < 3) {                       // difícil: prueba las 32 formas de guardar y simula la próxima tirada
+    var bestU = best.u, bestMask = -1, rnd = function () { return 1 + Math.floor(Math.random() * 6); };
+    var evalDice = function (dd, fst) { var m = -1e9; CATS.forEach(function (c) { if (sh[c.id] !== null) return; var u = botUtil(c.id, value(c.id, dd, fst, sh, mode), sh); if (u > m) m = u; }); return m; };
+    for (var mask = 0; mask < 31; mask++) { var tot = 0, N = 160;
+      for (var k = 0; k < N; k++) { var dd = dice.map(function (x, i) { return mask & (1 << i) ? x : rnd(); }); var u1 = evalDice(dd, false);
+        if (d.rolls === 1) { var m2 = mask; var dd2 = dd.map(function (x, i) { return m2 & (1 << i) ? x : (Math.random() < 0.5 ? x : rnd()); }); u1 = Math.max(u1, evalDice(dd2, false)); }
+        tot += u1; }
+      var avg = tot / N; if (avg > bestU + 0.5) { bestU = avg; bestMask = mask; } }
+    if (bestMask < 0) { api.act({ k: "score", cat: best.cat }); return; }
+    api.act({ k: "roll", held: dice.map(function (x, i) { return !!(bestMask & (1 << i)); }) }); return;
+  }
+  if (dif === "facil") {
+    var cf = counts(dice), tf = cf.indexOf(Math.max.apply(null, cf));
+    if (d.rolls >= 3 || best.v >= 20 || Math.random() < 0.15) { api.act({ k: "score", cat: best.cat }); return; }
+    var hf = dice.map(function (x) { return x === tf; }); if (hf.every(Boolean)) { api.act({ k: "score", cat: best.cat }); return; }
+    api.act({ k: "roll", held: hf }); return;
+  }
+  var cnt = counts(dice), max = Math.max.apply(null, cnt);
+  var special = /esc|full|poker|gen|doble/.test(best.cat) && best.v > 0;
+  var chaseGen = max === 4 && (sh.gen === null || sh.gen > 0 && sh.doble === null) && d.rolls < 3;
+  if (d.rolls >= 3 || (special && !chaseGen) || (max === 5)) { api.act({ k: "score", cat: best.cat }); return; }
+  var held = [false, false, false, false, false], distinct = cnt.filter(function (x, i) { return i > 0 && x > 0; }).length;
+  if (sh.esc === null && max <= 2 && distinct >= 4) {
+    var runs = [[1, 2, 3, 4, 5], [2, 3, 4, 5, 6], [1, 3, 4, 5, 6]], bestRun = null, bh = -1;
+    runs.forEach(function (run) { var h = run.filter(function (v) { return cnt[v] > 0; }).length; if (h > bh) { bh = h; bestRun = run; } });
+    var used = {}; dice.forEach(function (v, i) { if (bestRun.indexOf(v) > -1 && !used[v]) { used[v] = 1; held[i] = true; } });
+  } else {
+    var t = 0, tv = -1; for (var v = 1; v <= 6; v++) { var sc = cnt[v] * 10 + (sh[String(v)] === null ? 3 : 0) + v * 0.3; if (cnt[v] && sc > tv) { tv = sc; t = v; } }
+    dice.forEach(function (x, i) { held[i] = x === t; });
+  }
+  if (held.every(Boolean)) { api.act({ k: "score", cat: best.cat }); return; }
+  api.act({ k: "roll", held: held });
+};
+if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host, Bot: Bot }; return; }
 
 /* ── Vista ── */
 var PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
-function face(el, v) { var f = el("div", "gd-face"); for (var i = 0; i < 9; i++) { var p = el("i"); if (v && PIPS[v].indexOf(i) > -1) p.className = "on"; f.appendChild(p); } return f; }
+function face(el, v) { var f = el("img", "gd-face"); f.alt = ""; f.draggable = false; f.dataset.v = v || 0; f.src = "online/img/dado" + (v || 6) + ".webp?v=1"; if (!v) f.className = "gd-face blank"; return f; }
+(function () { for (var i = 1; i <= 6; i++) { var im = new Image(); im.src = "online/img/dado" + i + ".webp?v=1"; } })();
 function View(root, api) {
   var el = api.el, self = this; this.api = api; this.last = null; this.ov = null; this.my = api.seats.indexOf(api.me); this.localHeld = null;
   var w = el("div", "g-wrap gd"); w.style.position = "relative";
@@ -175,10 +227,10 @@ View.prototype.final = function (d) {
   var rank = api.seats.map(function (u, i) { return { u: u, t: total(d.sheets[i]), g: d.gone[i] }; }).sort(function (a, b2) { return b2.t - a.t; });
   var ol = el("ol", "gd-rank"); rank.forEach(function (r) { ol.appendChild(el("li", null, "@" + r.u + " — " + (r.g ? "abandonó" : r.t + " puntos"))); }); b.appendChild(ol);
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
 View.prototype.destroy = function () {};
-root.OnlineGames.register("generala", { Host: Host, View: View });
+root.OnlineGames.register("generala", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

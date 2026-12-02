@@ -70,8 +70,9 @@ function step(w) {
   if (b.x < BALL_R) { b.x = BALL_R; if (b.vx < 0) b.vx = -b.vx * (b.y > BAR_Y ? 0.25 : 0.7); }      // red del arco (absorbe) o pared
   if (b.x > W - BALL_R) { b.x = W - BALL_R; if (b.vx > 0) b.vx = -b.vx * (b.y > BAR_Y ? 0.25 : 0.7); }
   collideRect(b, 0, BAR_Y, GOAL_W, BAR_Y + BAR_H, 0.6); collideRect(b, W - GOAL_W, BAR_Y, W, BAR_Y + BAR_H, 0.6);
-  for (i = 0; i < ps.length; i++) {
-    p = ps[i];
+  var off = Math.floor(Math.random() * ps.length);                  // orden rotativo: si dos patean a la vez, nadie tiene ventaja fija por su lugar
+  for (j = 0; j < ps.length; j++) {
+    i = (j + off) % ps.length; p = ps[i];
     if (collideCircle(w, b, p.x, p.y - 58, HEAD_R, p.vx, p.vy, 0.55, i) && p.vy < -120) { b.vx += p.dir * 170; b.vy -= 60; pushEv(w, "head", i); }   // cabezazo
     collideCircle(w, b, p.x + p.dir * 6, p.y - 16, FOOT_R, p.vx, p.vy, 0.4, i);
     if (p.kick > 0 && !p.hit) {                                                  // patada
@@ -146,9 +147,49 @@ Host.prototype.onLeave = function (u) {
 };
 Host.prototype.onRejoin = function (u) { if (this.paused === u) { this.paused = null; if (this.ph === "play") { this.ph = "count"; this.phT = 2.2; } this.last = now(); } this.pushFull(); };
 
-if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host }; return; }
+
+/* ═════════ Compu ═════════ */
+function Bot(api) { this.api = api; this.i = api.seats.indexOf(api.me); this.team = this.i % 2; this.k = Math.floor(this.i / 2); this.dir = this.team === 0 ? 1 : -1;
+  this.size = Math.ceil((api.seats.length - this.team) / 2); this.prev = null; this.bits = -1; this.kc = 0; this.jc = 0; this.lastSend = 0; this.nSeen = 0; this.cool = 0; this.lag = 0; this.sx = null; this.st = 0; this.back = 0;
+  var dif = (api.opts || {}).dif || "normal"; this.cfg = dif === "facil" ? { lag: 6, pred: 0.05, kick: 0.45, head: 0.4, speedCap: 0.7 } : dif === "dificil" ? { lag: 0, pred: 0.18, kick: 1, head: 1, speedCap: 1 } : { lag: 2, pred: 0.18, kick: 0.85, head: 0.85, speedCap: 1 }; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || !d.p || !d.p[this.i]) return;
+  var t = Date.now(), me = d.p[this.i], b = d.b, pv = this.prev; this.prev = { b: b, t: t };
+  if (d.ph !== "play" || d.over || d.paused) { if (this.bits !== 0) { this.bits = 0; this.send(); } return; }
+  if (this.lag > 0) { this.lag--; return; }                       // reacciona cada ~3 cuadros, como una persona
+  this.lag = this.cfg.lag;
+  var dtv = pv ? Math.max(0.016, (t - pv.t) / 1000) : 0.033, vx = pv ? (b[0] - pv.b[0]) / dtv : 0, vy = pv ? (b[1] - pv.b[1]) / dtv : 0;
+  var dir = this.dir, ownGoal = dir === 1 ? 40 : W - 40, px = b[0] + vx * this.cfg.pred;
+  var tx;
+  var behind = (b[0] - me[0]) * dir < -8;                          // la pelota quedó a mi espalda
+  var back = false, self = this;
+  if (this.size > 1) d.p.forEach(function (q, j) { if (j !== self.i && j % 2 === self.team) { var mine = (me[0] - ownGoal) * dir, his = (q[0] - ownGoal) * dir; if (mine < his - 4 || (Math.abs(mine - his) <= 4 && self.i > j)) back = true; } });
+  if (back && (b[0] - ownGoal) * dir > 320) tx = ownGoal + dir * 150;   // el de más atrás cuida el arco
+  else if (behind) tx = px - dir * 70;
+  else tx = px - dir * 24;
+  // anti-trabe: si la pelota no se mueve hace rato, me abro y vuelvo a entrar con salto
+  if (Math.abs(b[0] - (this.sx == null ? -999 : this.sx)) < 28) this.st++; else { this.sx = b[0]; this.st = 0; }
+  if (this.st > 14) { this.back = 7; this.st = 0; }
+  if (this.back > 0) { this.back--; tx = b[0] - dir * 130; if (this.back === 0) { this.jc++; this.cool = 6; } }
+  // si la pelota viene fuerte hacia mi arco, me pongo en el medio
+  if (vx * dir < -500 && (b[0] - ownGoal) * dir < 360) tx = dir === 1 ? Math.min(b[0] - 30, ownGoal + 110) : Math.max(b[0] + 30, ownGoal - 110);
+  var bits = 0, dx = tx - me[0];
+  if (dx > 12) bits |= 2; else if (dx < -12) bits |= 1;
+  if (this.cfg.speedCap < 1 && Math.random() > this.cfg.speedCap) bits &= 4;   // fácil: se queda quieto un rato de vez en cuando
+  var hx = b[0] - me[0], hy = me[1] - b[1];
+  if (this.cool > 0) this.cool--;
+  if (this.cool <= 0 && Math.abs(hx) < 85 && hy > 75 && hy < 230 && vy > -150 && !behind && Math.random() < this.cfg.head) { this.jc++; this.cool = 8; }   // cabezazo
+  var fx = me[0] + dir * 32, fy = me[1] - 22, kdx = b[0] - fx, kdy = b[1] - fy;
+  if (kdx * kdx + kdy * kdy < 56 * 56 && !behind && Math.random() < this.cfg.kick) this.kc++;
+  if (behind && Math.abs(hx) < 50 && hy < 60 && this.cool <= 0 && Math.random() < 0.3) { this.jc++; this.cool = 10; }   // saltar por encima
+  var changed = bits !== this.bits || this.kc !== this.skc || this.jc !== this.sjc;
+  this.bits = bits; if (changed || t - this.lastSend > 250) this.send();
+};
+Bot.prototype.send = function () { this.lastSend = Date.now(); this.skc = this.kc; this.sjc = this.jc; this.api.act({ k: "i", b: this.bits < 0 ? 0 : this.bits, kc: this.kc, jc: this.jc }, 0); };
+if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host, Bot: Bot }; return; }
 
 /* ═════════ Vista ═════════ */
+var BALL_IMG = new Image(); BALL_IMG.src = "online/img/pelota.webp?v=1";
 var SKIN = ["#fcd9b6", "#f1c27d", "#e0ac69", "#c68642", "#8d5524", "#ffdbac"], HAIR = ["#1f2937", "#78350f", "#a16207", "#111827", "#b91c1c", "#d6d3d1"];
 var TEAM = [{ c: "#2563eb", d: "#1e3a8a", n: "Azul" }, { c: "#dc2626", d: "#7f1d1d", n: "Rojo" }];
 function hash(s) { var h = 7; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
@@ -248,10 +289,12 @@ View.prototype.draw = function () {
     st.p.forEach(function (p, i) { self.player(ctx, p, i, st.b); });
     // pelota
     var b = st.b; ctx.save(); ctx.translate(b[0], b[1]); ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.beginPath(); ctx.ellipse(0, GROUND - b[1] + 2, BALL_R * Math.max(0.3, 1 - (GROUND - b[1]) / 500), 4, 0, 0, 7); ctx.fill();
-    ctx.rotate(b[2]); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#111827"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.rotate(b[2]);
+    if (BALL_IMG.complete && BALL_IMG.naturalWidth) { ctx.drawImage(BALL_IMG, -BALL_R - 1, -BALL_R - 1, BALL_R * 2 + 2, BALL_R * 2 + 2); ctx.restore(); }
+    else { ctx.fillStyle = "#fff"; ctx.strokeStyle = "#111827"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, BALL_R, 0, 7); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#111827"; ctx.beginPath(); for (var k = 0; k < 5; k++) { var an = k * 1.2566 - 1.57; ctx.lineTo(Math.cos(an) * 6, Math.sin(an) * 6); } ctx.closePath(); ctx.fill();
     for (k = 0; k < 5; k++) { var a2 = k * 1.2566 - 1.57; ctx.beginPath(); ctx.arc(Math.cos(a2) * 14, Math.sin(a2) * 14, 3.2, 0, 7); ctx.fill(); }
-    ctx.restore();
+    ctx.restore(); }
   }
   // partículas
   ctx.save(); this.parts = this.parts.filter(function (q) { q.life -= 1 / 60; q.vy += 900 / 60; q.x += q.vx / 60; q.y += q.vy / 60; ctx.fillStyle = q.c; ctx.globalAlpha = Math.max(0, Math.min(1, q.life)); ctx.fillRect(q.x, q.y, 8, 5); return q.life > 0; }); ctx.restore();
@@ -279,6 +322,7 @@ View.prototype.player = function (ctx, p, i, ball) {
   ctx.fillStyle = "#111827"; ctx.beginPath(); ctx.ellipse(fx + dir * 4, fy + 2, 10, 6, 0, 0, 7); ctx.fill();
   // cabeza
   ctx.fillStyle = L.skin; ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(hx, hy, HEAD_R, 0, 7); ctx.fill(); ctx.stroke();
+  var sg = ctx.createRadialGradient(hx - 10, hy - 12, 4, hx, hy, HEAD_R); sg.addColorStop(0, "rgba(255,255,255,.28)"); sg.addColorStop(0.6, "rgba(255,255,255,0)"); sg.addColorStop(1, "rgba(0,0,0,.22)"); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(hx, hy, HEAD_R, 0, 7); ctx.fill();
   ctx.fillStyle = L.hair; ctx.beginPath();
   if (L.style === 0) { ctx.arc(hx, hy - 4, HEAD_R + 1, Math.PI * 1.05, Math.PI * 1.95); ctx.fill(); }
   else if (L.style === 1) { for (var k = -3; k <= 3; k++) { ctx.moveTo(hx + k * 8 - 5, hy - 22); ctx.lineTo(hx + k * 8, hy - 40); ctx.lineTo(hx + k * 8 + 5, hy - 22); } ctx.fill(); ctx.beginPath(); ctx.arc(hx, hy - 6, HEAD_R, Math.PI * 1.1, Math.PI * 1.9); ctx.fill(); }
@@ -303,7 +347,7 @@ View.prototype.final = function (d) {
   if (api.seats.length === 2 && w !== -1) b.firstChild.textContent = won ? "¡Ganaste!" : "Perdiste";
   b.appendChild(el("p", null, (d.over.forfeit ? "Se desconectó un jugador. " : d.over.golden ? "Por gol de oro. " : "") + "Azul " + d.sc[0] + " – " + d.sc[1] + " Rojo"));
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
@@ -312,5 +356,5 @@ View.prototype.destroy = function () {
   document.removeEventListener("keydown", this.onKey); document.removeEventListener("keyup", this.onKey); window.removeEventListener("blur", this.onBlur); window.removeEventListener("resize", this.resize);
   if (this.api.isHost) LIVE = null;
 };
-root.OnlineGames.register("cabezazo", { Host: Host, View: View });
+root.OnlineGames.register("cabezazo", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

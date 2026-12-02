@@ -89,6 +89,45 @@ Host.prototype.onLeave = function (u) {
 };
 Host.prototype.onRejoin = function (u) { if (this.paused === u) this.paused = null; this.push(); };
 
+
+/* ── Compu: flota al azar, después caza (paridad) y remata lo tocado ── */
+function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; this.placed = false; this.dif = (api.opts || {}).dif || "normal"; }
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.over || d.paused) return; var api = this.api;
+  if (d.phase === "place") { if (!d.mine.ships && !this.placed) { this.placed = true; api.act({ k: "fleet", ships: randomFleet().map(function (s) { return { r: s.r, c: s.c, v: s.v }; }) }, 900 + Math.random() * 900); } return; }
+  if (d.phase !== "battle" || d.turn !== this.seat) return;
+  var key = (d.last ? d.last.n : 0) + ""; if (key === this.key) return; this.key = key;
+  var sh = d.op.shots, i, r, c, blocked = {};
+  for (i = 0; i < N * N; i++) if (sh[i] === 3) { r = Math.floor(i / N); c = i % N;   // alrededor de un hundido no puede haber nada
+    for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) { var rr = r + dr, cc = c + dc; if (rr >= 0 && rr < N && cc >= 0 && cc < N) blocked[rr * N + cc] = 1; } }
+  function free(r, c) { return r >= 0 && r < N && c >= 0 && c < N && !sh[r * N + c] && !blocked[r * N + c]; }
+  var hits = []; for (i = 0; i < N * N; i++) if (sh[i] === 2) hits.push(i);
+  if (this.dif === "facil") {                                   // fácil: tira bastante al azar y a veces se olvida de rematar
+    if (!hits.length || Math.random() < 0.5) { var fr = []; for (i = 0; i < N * N; i++) if (!sh[i]) fr.push(i); api.act({ k: "shot", i: fr[Math.floor(Math.random() * fr.length)] }); return; }
+  }
+  if (this.dif === "dificil" && !hits.length) {                 // difícil: mapa de probabilidad con los barcos que quedan
+    var alive = FLEET.filter(function (f, k) { return d.op.sunkIdx.indexOf(k) < 0; }), dens = [];
+    for (i = 0; i < N * N; i++) dens.push(0);
+    alive.forEach(function (f) { for (var r0 = 0; r0 < N; r0++) for (var c0 = 0; c0 < N; c0++) [0, 1].forEach(function (v) {
+      var cs = cellsOf({ r: r0, c: c0, l: f.l, v: v }); if (cs.length !== f.l) return;
+      if (v ? r0 + f.l > N : c0 + f.l > N) return;
+      if (cs.every(function (x) { return free(Math.floor(x / N), x % N); })) cs.forEach(function (x) { dens[x]++; }); }); });
+    var mx = -1, opts = []; for (i = 0; i < N * N; i++) if (free(Math.floor(i / N), i % N)) { if (dens[i] > mx) { mx = dens[i]; opts = [i]; } else if (dens[i] === mx) opts.push(i); }
+    if (opts.length) { api.act({ k: "shot", i: opts[Math.floor(Math.random() * opts.length)] }); return; }
+  }
+  var cand = [];
+  if (hits.length) {
+    hits.forEach(function (h) { var r = Math.floor(h / N), c = h % N;
+      var horiz = sh[h + 1] === 2 && c < N - 1 || sh[h - 1] === 2 && c > 0, vert = sh[h + N] === 2 || sh[h - N] === 2;
+      var dirs = horiz ? [[0, 1], [0, -1]] : vert ? [[1, 0], [-1, 0]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
+      dirs.forEach(function (dd) { if (free(r + dd[0], c + dd[1])) cand.push((r + dd[0]) * N + c + dd[1]); });
+    });
+  }
+  if (!cand.length) { for (i = 0; i < N * N; i++) { r = Math.floor(i / N); c = i % N; if ((r + c) % 2 === 0 && free(r, c)) cand.push(i); } }
+  if (!cand.length) { for (i = 0; i < N * N; i++) if (free(Math.floor(i / N), i % N)) cand.push(i); }
+  if (!cand.length) for (i = 0; i < N * N; i++) if (!sh[i]) cand.push(i);
+  if (cand.length) api.act({ k: "shot", i: cand[Math.floor(Math.random() * cand.length)] });
+};
 /* ── Vista ── */
 function View(root, api) {
   var el = api.el, self = this; this.api = api; this.last = null; this.ov = null; this.draft = [null, null, null, null, null]; this.sel = 0; this.vert = false; this.hoverI = -1; this.sent = false;
@@ -219,11 +258,11 @@ View.prototype.final = function (d) {
   var shots = d.op.shots.filter(Boolean).length; b.appendChild(el("p", null, d.over.forfeit ? "Tu rival se fue." : (won ? "Hundiste la flota de @" + this.opU + " en " + shots + " disparos." : "@" + this.opU + " hundió tu flota. Mirá dónde estaban sus barcos.")));
   var row = el("div", "row");
   var see = el("button", "on-btn ghost", "Ver tableros"); see.type = "button"; see.onclick = function () { ov.classList.add("peek"); setTimeout(function () { ov.classList.remove("peek"); }, 4000); }; row.appendChild(see);
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
 View.prototype.destroy = function () { document.removeEventListener("keydown", this.onKey); };
 if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host }; return; }
-root.OnlineGames.register("naval", { Host: Host, View: View });
+root.OnlineGames.register("naval", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

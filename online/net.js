@@ -62,15 +62,24 @@ Room.prototype._emit = function (ev) {
 function dcSend(ch, obj) { if (ch && ch.readyState === "open") { try { ch.send(JSON.stringify(obj)); return true; } catch (e) {} } return false; }
 
 /* ───────────── HOST ───────────── */
-Room.create = async function (juego, max) {
-  var r = await api("sala_crear", { juego: juego, max: max });
+Room.create = async function (juego, max, pub, info) {
+  var r = await api("sala_crear", { juego: juego, max: max, publica: !!pub, info: String(info || "").slice(0, 60) });
   if (!r.ok) throw new Error(r.error || "No se pudo crear la sala");
   var me = creds().un;
   var room = new Room(true, r.codigo, me);
   room.juego = juego; room.max = max; room.players = [{ u: me, on: true }];
   room._pollLoop(); room._pingLoop();
+  if (pub) { room.pub = true; room._hb = setInterval(function () { room._beat(true); }, 25000); }
   return room;
 };
+/* sala pública: el host avisa cuántos hay y si está jugando, así aparece (o no) en "Salas abiertas" */
+Room.prototype._beat = function (force) {
+  if (!this.pub || this._closed || !this.isHost) return;
+  var n = this.players.filter(function (p) { return p.on; }).length || 1, est = this.state === "playing" ? "jugando" : "lobby", key = n + est;
+  if (!force && key === this._lastBeat) return; this._lastBeat = key;
+  var self = this; clearTimeout(this._bt); this._bt = setTimeout(function () { api("sala_estado", { codigo: self.code, jugadores: Math.min(n, self.max), estado: est }).catch(function () {}); }, force ? 0 : 1200);
+};
+Room.list = async function (juego) { var r = await api("sala_listar", juego ? { juego: juego } : {}); if (!r.ok) throw new Error(r.error || "No se pudo cargar"); return r.salas || []; };
 Room.prototype._pollLoop = async function () {
   var fails = 0;
   while (!this._closed) {
@@ -142,7 +151,7 @@ Room.prototype._join = function (user, peer) {
   this._emit("join", user);
 };
 Room.prototype._deny = function (peer, why) { dcSend(peer.rel, { t: "deny", why: why }); setTimeout(function () { try { peer.pc.close(); } catch (e) {} }, 600); };
-Room.prototype._bcastPlayers = function () { this._bcastRaw({ t: "players", list: this.players }); this._emit("players", this.players); };
+Room.prototype._bcastPlayers = function () { this._bcastRaw({ t: "players", list: this.players }); this._emit("players", this.players); this._beat(); };
 Room.prototype._bcastRaw = function (obj) { for (var u in this.peers) { var p = this.peers[u]; if (p.joined) dcSend(p.rel, obj); } };
 Room.prototype._peerLost = function (user, peer) {
   if (this.peers[user] !== peer) return;
@@ -182,13 +191,13 @@ Room.prototype.sendTo = function (user, d, unrel) {
 Room.prototype.broadcast = function (d, unrel) { for (var i = 0; i < this.players.length; i++) this.sendTo(this.players[i].u, d, unrel); };
 Room.prototype.startGame = function (opts) {
   this.state = "playing"; this.opts = opts || {}; this.seats = this.players.map(function (p) { return p.u; });
-  this._bcastRaw({ t: "start", juego: this.juego, opts: this.opts, seats: this.seats });
+  this._bcastRaw({ t: "start", juego: this.juego, opts: this.opts, seats: this.seats }); this._beat();
   this._emit("start", this.opts, this.seats);
 };
 Room.prototype.endGame = function () {
   this.state = "lobby"; this.seats = [];
   this.players = this.players.filter(function (p) { return p.on; });
-  this._bcastRaw({ t: "end", players: this.players }); this._emit("end"); this._bcastPlayers();
+  this._bcastRaw({ t: "end", players: this.players }); this._emit("end"); this._bcastPlayers(); this._beat();
 };
 Room.prototype.kick = function (user) {
   var p = this.peers[user]; if (!p || user === this.me) return;
@@ -306,14 +315,41 @@ Room.prototype.leave = function () {
   if (this.isHost) {
     this._bcastRaw({ t: "close", why: "El host cerró la sala" });
     api("sala_cerrar", { codigo: this.code }).catch(function () {});
-    clearInterval(this._pt); this._closed = true; this.state = "closed";
+    clearInterval(this._pt); clearInterval(this._hb); clearTimeout(this._bt); this._closed = true; this.state = "closed";
     var self = this; setTimeout(function () { for (var u in self.peers) { try { self.peers[u].pc.close(); } catch (e) {} } }, 300);
   } else {
     if (this.link) { dcSend(this.link.rel, { t: "bye" }); var l = this.link; setTimeout(function () { try { l.pc.close(); } catch (e) {} }, 300); }
-    clearInterval(this._pt); this._closed = true; this.state = "closed";
+    clearInterval(this._pt); clearInterval(this._hb); clearTimeout(this._bt); this._closed = true; this.state = "closed";
   }
 };
 Room.prototype.ping = function () { return this.isHost ? 0 : 0; };
 
-window.OnlineNet = { Room: Room, creds: creds, api: api };
+/* ══ Sala local: jugar contra la compu ══
+   Misma interfaz que una sala de host, pero sin red: los rivales son bots que corren en esta misma página. */
+function LocalRoom(juego, opts, bots) {
+  var me = creds().un || "vos";
+  this.isHost = true; this.local = true; this.code = "COMPU"; this.me = me; this.hostUser = me;
+  this.juego = juego; this.state = "lobby"; this.seats = []; this._h = {}; this.onHostMsg = null; this.bots = {}; this._t = [];
+  this.players = [{ u: me, on: true }].concat(bots.map(function (b) { return { u: b, on: true, bot: true }; }));
+  this.max = this.players.length; this.gopts = opts; this.opts = opts; this.gmin = this.players.length;
+}
+LocalRoom.prototype.on = Room.prototype.on; LocalRoom.prototype.off = Room.prototype.off; LocalRoom.prototype._emit = Room.prototype._emit;
+LocalRoom.prototype._later = function (fn, ms) { var self = this, id = setTimeout(function () { var i = self._t.indexOf(id); if (i > -1) self._t.splice(i, 1); if (self.state !== "closed") fn(); }, ms || 0); this._t.push(id); };
+LocalRoom.prototype.sendTo = function (user, d) {
+  var copy = JSON.stringify(d), self = this;
+  if (user === this.me) { Promise.resolve().then(function () { if (self.state !== "closed") self._emit("msg", JSON.parse(copy)); }); return true; }
+  var b = this.bots[user]; if (b && b.recv) this._later(function () { try { b.recv(JSON.parse(copy)); } catch (e) { console.error("[bot]", e); } }, 0);
+  return true;
+};
+LocalRoom.prototype.broadcast = function (d) { for (var i = 0; i < this.players.length; i++) this.sendTo(this.players[i].u, d); };
+LocalRoom.prototype._hostIn = function (from, d) { if (this.onHostMsg && this.state !== "closed") { try { this.onHostMsg(from, d); } catch (e) { console.error("[net] onHostMsg", e); } } };
+LocalRoom.prototype.send = function (d) { var self = this, copy = JSON.stringify(d); Promise.resolve().then(function () { self._hostIn(self.me, JSON.parse(copy)); }); return true; };
+LocalRoom.prototype.botAct = function (user, d, ms) { var self = this, copy = JSON.stringify(d); this._later(function () { self._hostIn(user, JSON.parse(copy)); }, ms || 0); };
+LocalRoom.prototype.say = function (m) { m = String(m || "").slice(0, 140); if (m.trim()) this._emit("chat", this.me, m); };
+LocalRoom.prototype.startGame = function (opts) { this.state = "playing"; this.opts = opts || {}; this.seats = this.players.map(function (p) { return p.u; }); this._emit("start", this.opts, this.seats); };
+LocalRoom.prototype.endGame = function () { this.state = "lobby"; this.seats = []; this._emit("end"); };
+LocalRoom.prototype.leave = function () { this.state = "closed"; this._t.forEach(clearTimeout); this._t = []; this.bots = {}; };
+LocalRoom.prototype.kick = function () {}; LocalRoom.prototype.reorder = function () {};
+
+window.OnlineNet = { Room: Room, LocalRoom: LocalRoom, creds: creds, api: api };
 })();

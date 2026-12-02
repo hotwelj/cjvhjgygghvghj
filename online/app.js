@@ -62,7 +62,7 @@ var me = null, room = null, game = null, host = null, view = null, queue = null,
 function isLogged() { var c = Net.creds(); return !!(c.un && c.st); }
 function renderGate() {
   var logged = isLogged();
-  $("home-login").classList.toggle("on-hidden", logged); $("home-main").classList.toggle("on-hidden", !logged);
+  $("home-login").classList.toggle("on-hidden", logged); $("join-form").classList.toggle("on-hidden", !logged);
   if (logged) { me = Net.creds().un; var l = $("session-label"); if (l) l.textContent = "@" + me; }
 }
 function doLogin(e) {
@@ -73,32 +73,102 @@ function doLogin(e) {
   fetch("/api", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "login_user", username: u, password: p }) })
     .then(function (r) { return r.json(); })
     .then(function (d) {
-      if (d.ok) { try { sessionStorage.setItem(["js", "_u", "serna", "me"].join(""), d.username); sessionStorage.setItem(["js", "_ses", "sion", "_tok", "en"].join(""), d.sessionToken); } catch (x) {} renderGate(); autoJoin(); }
+      if (d.ok) { needLogin = null; try { sessionStorage.setItem(["js", "_u", "serna", "me"].join(""), d.username); sessionStorage.setItem(["js", "_ses", "sion", "_tok", "en"].join(""), d.sessionToken); } catch (x) {} renderGate(); renderRooms(); loadRooms(); autoJoin(); }
       else err.textContent = d.error || "No se pudo iniciar sesión.";
     })
     .catch(function () { err.textContent = "Error de conexión. Probá de nuevo."; })
     .then(function () { b.disabled = false; b.textContent = "Entrar"; });
 }
 
+/* ───────── Inicio: buscador y filtros ───────── */
+var F = { q: "", modo: "", cat: "", jug: "" }, needLogin = null, pendingCode = null;
+try { var sf = JSON.parse(localStorage.getItem("on_filtros") || "null"); if (sf) { F.modo = sf.modo || ""; F.cat = sf.cat || ""; F.jug = sf.jug || ""; } } catch (e) {}
+function saveF() { try { localStorage.setItem("on_filtros", JSON.stringify({ modo: F.modo, cat: F.cat, jug: F.jug })); } catch (e) {} }
+function norm(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+var MODOS = [["", "Todos"], ["online", "Online"], ["compu", "Contra la compu"], ["solo", "Para jugar solo"], ["casino", "Casino"]];
+function counts(c) {                                   // cantidades de jugadores posibles
+  var out = [];
+  c.options.forEach(function (o) { if (o.id === "modo") o.values.forEach(function (v) { out.push(v[0]); }); });
+  if (!out.length) { var p = c.players(defaults(c)); for (var n = p[0]; n <= p[1]; n++) out.push(n); }
+  return out;
+}
+function matches(c) {
+  if (F.modo === "online" && (!c.ready || c.solo || c.casino)) return false;
+  if (F.modo === "solo" && !c.solo) return false;
+  if (F.modo === "casino" && !c.casino) return false;
+  if (F.modo === "compu" && !(c.ready && c.bot)) return false;
+  if (F.cat && (c.cat || []).indexOf(F.cat) < 0) return false;
+  if (F.jug) { var cs = counts(c), n = +F.jug; if (!cs.some(function (k) { return n >= 5 ? k >= 5 : k === n; })) return false; }
+  if (F.q) {                                          // cada palabra buscada tiene que ser el comienzo de alguna palabra del juego
+    var toks = norm([c.name, c.tagline, c.id, (c.cat || []).join(" "), c.bot ? "compu maquina bot offline" : "", c.solo ? "solo offline un jugador minijuego" : "", c.casino ? "casino apuestas fichas" : ""].join(" ")).split(/[^a-z0-9]+/), ok = true;
+    var nm = norm(c.name).replace(/[^a-z0-9]/g, "");
+    norm(F.q).split(/[^a-z0-9]+/).forEach(function (w) { if (w && !toks.some(function (t) { return t.indexOf(w) === 0; }) && !(w.length >= 3 && nm.indexOf(w) > -1)) ok = false; }); if (!ok) return false; }
+  return true;
+}
+function chipRow(id, list, key) {
+  var g = $(id); g.innerHTML = "";
+  list.forEach(function (v) { var b = el("button", "on-chip", v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(F[key] === v[0])); b.onclick = function () { F[key] = F[key] === v[0] && v[0] ? "" : v[0]; saveF(); buildFilters(); renderGrid(); SFX.click(); }; g.appendChild(b); });
+}
+function buildFilters() {
+  chipRow("f-modo", MODOS, "modo");
+  chipRow("f-cat", [["", "Todo"]].concat((window.OnlineCategories || []).map(function (k) { return [k, k]; })), "cat");
+  $("f-jug").value = F.jug;
+}
+function askLogin(why) {
+  needLogin = why || null; var b = $("home-login"); b.classList.remove("on-hidden");
+  var p = b.querySelector("p.on-why"); if (!p) { p = el("p", "on-why"); b.insertBefore(p, b.querySelector("form")); } p.textContent = why || "";
+  b.scrollIntoView({ behavior: "smooth", block: "center" }); setTimeout(function () { $("lg-user").focus(); }, 350);
+}
+
+/* ───────── Salas públicas abiertas ───────── */
+var roomsT = null, roomsData = [], roomsBusy = false;
+function loadRooms(manual) {
+  if (!isLogged() || room || roomsBusy) return; roomsBusy = true;
+  if (manual) $("rooms-refresh").textContent = "Actualizando…";
+  Net.Room.list().then(function (l) { roomsData = l; renderRooms(); })
+    .catch(function () { if (manual) toast("No se pudieron cargar las salas"); })
+    .then(function () { roomsBusy = false; $("rooms-refresh").textContent = "Actualizar"; });
+}
+function renderRooms() {
+  var box = $("rooms-box"), list = $("rooms-list"); box.classList.toggle("on-hidden", !isLogged());
+  if (!isLogged()) return; list.innerHTML = "";
+  var vis = roomsData.filter(function (s) { var c = byId(s.juego); if (!c || !c.ready) return false; var keep = F.modo; if (F.modo !== "online") F.modo = ""; var m = matches(c); F.modo = keep; return m; });
+  $("rooms-count").textContent = vis.length ? "(" + vis.length + ")" : "";
+  if (!vis.length) { list.appendChild(el("p", "on-rooms-empty", roomsData.length ? "No hay salas abiertas con esos filtros." : "Ahora no hay nadie esperando. Creá una sala pública y vas a aparecer acá para que se sumen.")); return; }
+  vis.forEach(function (s) {
+    var c = byId(s.juego), it = el("div", "on-room"); var im = el("img"); im.src = "online/img/portadas/" + c.id + ".webp?v=1"; im.alt = ""; im.width = 96; im.height = 44; im.loading = "lazy"; it.appendChild(im);
+    var tx = el("div", "on-room-t"); tx.appendChild(el("b", null, s.info || c.name)); tx.appendChild(el("small", null, "Host @" + s.host + " · " + s.jugadores + "/" + s.max + " jugadores")); it.appendChild(tx);
+    var b = el("button", "on-btn small green", "Entrar"); b.type = "button"; b.setAttribute("aria-label", "Entrar a la sala de @" + s.host + ": " + (s.info || c.name)); b.onclick = function () { b.disabled = true; joinCode(s.codigo); };
+    if (s.host === me) { b.disabled = true; b.textContent = "Tu sala"; }
+    it.appendChild(b); list.appendChild(it);
+  });
+}
+function roomsLoop() { clearInterval(roomsT); roomsT = setInterval(function () { if (!document.hidden && !$("v-home").classList.contains("on-hidden")) loadRooms(); }, 15000); }
+
 /* ───────── Inicio: tarjetas ───────── */
 function renderGrid() {
-  var g = $("grid"); g.innerHTML = "";
+  var g = $("grid"); g.innerHTML = ""; var shown = 0, filt = !!(F.q || F.modo || F.cat || F.jug);
   CAT.forEach(function (c, i) {
+    if (!matches(c) || (!c.ready && filt)) return; shown++;
     var card = el("article", "on-card" + (c.ready ? "" : " is-soon")); card.style.setProperty("--i", i);
-    var art = el("div", "on-art"); art.style.setProperty("--c1", c.c1); art.style.setProperty("--c2", c.c2); art.innerHTML = '<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + c.art + "</svg>";
+    var art = el("div", "on-art"); art.style.setProperty("--c1", c.c1); art.style.setProperty("--c2", c.c2); var im = el("img"); im.src = "online/img/portadas/" + c.id + ".webp?v=1"; im.alt = ""; im.loading = "lazy"; im.decoding = "async"; im.width = 400; im.height = 180; im.onerror = function () { art.innerHTML = '<svg viewBox="0 0 240 118" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' + c.art + "</svg>"; }; art.appendChild(im);
     if (!c.ready) art.appendChild(el("span", "on-soon", "Pronto"));
     var b = el("div", "on-card-b"); b.appendChild(el("h3", null, c.name)); b.appendChild(el("p", null, c.tagline));
     var pr = c.players(defaults(c)), mx = 0, mn = 99;
     c.options.forEach(function (o) { if (o.id === "modo") o.values.forEach(function (v) { mx = Math.max(mx, v[0]); mn = Math.min(mn, v[0]); }); });
     var tags = el("div", "on-tags");
-    tags.appendChild(el("span", "on-tag", mx ? (mn + "–" + mx + " jugadores").replace(/^(\d)–\1 /, "$1 ") : (pr[0] === pr[1] ? pr[0] + " jugadores" : pr[0] + "–" + pr[1] + " jugadores")));
+    if (c.casino) tags.appendChild(el("span", "on-tag gold", c.practice ? "Práctica · sin apostar" : "Fichas de juego")); else if (c.solo) tags.appendChild(el("span", "on-tag", "1 jugador")); else tags.appendChild(el("span", "on-tag", mx ? (mn + "–" + mx + " jugadores").replace(/^(\d)–\1 /, "$1 ") : (pr[0] === pr[1] ? pr[0] + " jugadores" : pr[0] + "–" + pr[1] + " jugadores")));
     b.appendChild(tags);
-    var btn = el("button", "on-btn", c.ready ? "Crear sala" : "Muy pronto"); btn.type = "button"; btn.disabled = !c.ready;
-    btn.setAttribute("aria-label", c.ready ? "Crear sala de " + c.name : c.name + ", muy pronto");
-    btn.onclick = function () { openCreate(c); };
+    var single = c.solo || c.casino;
+    var btn = el("button", "on-btn" + (c.casino ? " gold" : ""), single ? "Jugar" : c.ready ? "Crear sala" : "Muy pronto"); btn.type = "button"; btn.disabled = !c.ready;
+    btn.setAttribute("aria-label", single ? "Jugar " + c.name : c.ready ? "Crear sala de " + c.name : c.name + ", muy pronto");
+    if (single) btn.onclick = function () { openSolo(c); }; else btn.onclick = function () { if (!isLogged()) { askLogin("Para crear una sala de " + c.name + " necesitás entrar con tu usuario."); return; } openCreate(c); };
+    var bb = null; if (c.ready && c.bot) { bb = el("button", "on-btn ghost", "Contra la compu"); bb.type = "button"; bb.setAttribute("aria-label", "Jugar " + c.name + " contra la compu"); bb.onclick = function () { openLocal(c); }; }
     var hw = el("button", "on-link", "¿Cómo se juega?"); hw.type = "button"; hw.setAttribute("aria-label", "Cómo se juega " + c.name); hw.onclick = function () { howto(c); };
-    var brow = el("div", "on-cardrow"); brow.appendChild(btn); if (c.howto) brow.appendChild(hw); b.appendChild(brow); card.appendChild(art); card.appendChild(b); g.appendChild(card);
+    var brow = el("div", "on-cardrow"); brow.appendChild(btn); if (bb) brow.appendChild(bb); b.appendChild(brow); if (c.howto) b.appendChild(hw); card.appendChild(art); card.appendChild(b); g.appendChild(card);
   });
+  $("grid-empty").classList.toggle("on-hidden", shown > 0); $("f-reset").classList.toggle("on-hidden", !filt); renderRooms();
+  $("grid-title").textContent = filt ? (shown === 1 ? "1 juego" : shown + " juegos") : "Elegí un juego";
 }
 function howto(c, auto) {
   if (!c || !c.howto) return; var H = c.howto;
@@ -134,13 +204,19 @@ function openCreate(c) {
       o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(s.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; s.appendChild(b); });
       w.appendChild(s); box.appendChild(w);
     });
+    var pub = true; try { pub = localStorage.getItem("on_pub") !== "0"; } catch (e) {}
+    var pw = el("div", "on-opt"); pw.appendChild(el("span", null, "Sala")); var ps = el("div", "on-seg"); ps.setAttribute("role", "group"); ps.setAttribute("aria-label", "Tipo de sala");
+    [[true, "Pública (aparece en Salas abiertas)"], [false, "Privada (solo con código)"]].forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(pub === v[0])); b.onclick = function () { pub = v[0]; try { localStorage.setItem("on_pub", pub ? "1" : "0"); } catch (e) {} [].forEach.call(ps.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; ps.appendChild(b); });
+    pw.appendChild(ps); box.appendChild(pw);
     var err = el("p", "on-err"); err.setAttribute("role", "alert"); box.appendChild(err);
     var row = el("div", "row"), no = el("button", "on-btn ghost", "Cancelar"), ok = el("button", "on-btn", "Crear sala"); no.type = ok.type = "button";
     no.onclick = close;
     ok.onclick = function () {
       ok.disabled = true; ok.textContent = "Creando…"; err.textContent = "";
       var pr = c.players(opts);
-      Net.Room.create(c.id, pr[1]).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
+      var parts = [c.name]; c.options.forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
+      var info = parts.join(" · ").replace(/[^\p{L}\p{N} ·,.:()\-–]/gu, "").slice(0, 60);
+      Net.Room.create(c.id, pr[1], pub, info).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
         .catch(function (e) { err.textContent = e.message; ok.disabled = false; ok.textContent = "Crear sala"; });
     };
     row.appendChild(no); row.appendChild(ok); box.appendChild(row);
@@ -161,21 +237,22 @@ function joinCode(code, silent) {
 function autoJoin() {
   var p = new URLSearchParams(location.search).get("sala"), saved = null;
   try { saved = sessionStorage.getItem("js_online_room"); } catch (e) {}
-  var code = (p || saved || "").toUpperCase();
+  var code = (p || pendingCode || saved || "").toUpperCase(), ok = /^[A-HJ-NP-Z2-9]{5}$/.test(code);
   if (p) history.replaceState(null, "", location.pathname);
-  if (code && /^[A-HJ-NP-Z2-9]{5}$/.test(code) && !room && isLogged()) { $("join-code").value = code; joinCode(code, !p); }
+  if (ok && !room && !isLogged() && (p || pendingCode)) { pendingCode = code; askLogin("Te invitaron a la sala " + code + ": entrá con tu usuario y te metemos directo."); return; }
+  if (ok && !room && isLogged()) { var fresh = !!(p || pendingCode); pendingCode = null; $("join-code").value = code; joinCode(code, !fresh); }
 }
 
 /* ───────── Sala ───────── */
 function setRoom(r) {
-  room = r; var c = byId(r.juego);
+  room = r; var c = byId(r.juego); $("v-game").classList.toggle("is-local", !!r.local);
   r.on("players", function () { renderLobby(); if (game) renderBar(); });
   r.on("chat", onChat);
   r.on("closed", function (why) { cleanup(); toast(why || "La sala se cerró"); });
   r.on("warn", function (m) { toast(m); });
   r.on("status", function (s, why) { if (s === "relay") { $("join-hint").textContent = "La conexión directa no anduvo: probando la conexión alternativa… (unos segundos más)"; return; } $("banner").classList.toggle("on-hidden", s === "ok"); if (s !== "ok") $("banner").textContent = "Reconectando con el host… " + (why || ""); else toast("¡Reconectado!"); });
   r.on("start", function (opts, seats, rejoin) { startGame(opts, seats, rejoin); });
-  r.on("end", function () { stopGame(); enterLobby(); });
+  r.on("end", function () { stopGame(); if (r.local) { if (!r._rem) leaveRoom(); return; } enterLobby(); });
   r.on("msg", function (d) { if (d && d.k === "chatno") { toast(d.why); return; } if (!view) { (queue = queue || []).push(d); return; } if (view.recv) { try { view.recv(d); } catch (e) { console.error("[view]", e); } } });
   r.on("leave", function (u) { toast("@" + u + " se desconectó"); if (host && host.onLeave) host.onLeave(u); });
   r.on("rejoin", function (u) { toast("@" + u + " volvió"); if (host && host.onRejoin) host.onRejoin(u); });
@@ -188,7 +265,7 @@ function cleanup() {
   try { sessionStorage.removeItem("js_online_room"); } catch (e) {}
   $("banner").classList.add("on-hidden"); show("home");
 }
-function leaveRoom() { var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); }
+function leaveRoom() { var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); setTimeout(loadRooms, 300); }
 
 /* ───────── Lobby ───────── */
 function optSummary(r) {
@@ -199,10 +276,58 @@ function optSummary(r) {
   c.options.forEach(function (op) { op.values.forEach(function (v) { if (o[op.id] === v[0]) parts.push(v[1]); }); });
   return parts.join(" · ");
 }
+/* ───────── Contra la compu ───────── */
+var BOTNAMES = ["compu", "compu2", "compu3", "compu4", "compu5"];
+function openLocal(c) {
+  if (!isLogged()) { askLogin("Para jugar " + c.name + " contra la compu necesitás entrar con tu usuario."); return; }
+  var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; });
+  modal(function (box, close) {
+    box.setAttribute("aria-label", c.name + " contra la compu");
+    box.appendChild(el("h3", null, c.name + " · contra la compu")); box.appendChild(el("p", "sub", "Jugás solo contra rivales manejados por la compu. No hace falta internet una vez cargada la página."));
+    (c.options || []).concat(c.botOptions || []).forEach(function (o) {
+      var w = el("div", "on-opt"); w.appendChild(el("span", null, o.label)); var sg = el("div", "on-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", o.label);
+      o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(sg.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); }; sg.appendChild(b); });
+      w.appendChild(sg); box.appendChild(w);
+    });
+    var row = el("div", "row"), no = el("button", "on-btn ghost", "Cancelar"), ok = el("button", "on-btn green", "¡Jugar!"); no.type = ok.type = "button";
+    no.onclick = close;
+    ok.onclick = function () {
+      var n = c.bots ? c.bots(opts) : c.players(opts)[0] - 1; close();
+      if (room) leaveRoom();
+      var r = new Net.LocalRoom(c.id, opts, BOTNAMES.slice(0, Math.max(1, n))); setRoom(r); r.startGame(opts);
+    };
+    row.appendChild(no); row.appendChild(ok); box.appendChild(row);
+  });
+}
+/* ───────── Minijuegos para jugar solo ───────── */
+function soloBest(key, val, low) {
+  var k = "so_best_" + key, cur = null; try { cur = localStorage.getItem(k); } catch (e) {} cur = cur == null ? null : +cur;
+  if (val != null && (cur == null || (low ? val < cur : val > cur))) { cur = val; try { localStorage.setItem(k, String(val)); } catch (e) {} }
+  return cur == null ? (low ? "–" : 0) : cur;
+}
+function soloStore(key, val) {
+  var k = "so_" + key;
+  if (arguments.length > 1) { try { localStorage.setItem(k, JSON.stringify(val)); } catch (e) {} return val; }
+  try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; }
+}
+function openSolo(c) {
+  if (!isLogged()) { askLogin("Para jugar " + c.name + " necesitás entrar con tu usuario."); return; }
+  if (room) leaveRoom();
+  var r = { local: true, solo: true, juego: c.id, code: "", me: Net.creds().un, players: [], leave: function () {}, on: function () {} };
+  room = r; game = c; $("v-game").classList.add("is-local"); show("game");
+  $("bar-title").textContent = c.name; $("bar-code").textContent = c.casino ? "casino" : "solo"; $("bar-players").textContent = "";
+  var V = "?v=" + (window.ONLINE_V || "9"), base = c.casino && !window.CasinoUI ? loadScript("online/casino/base.js" + V) : Promise.resolve();
+  var ready = base.then(function () { return Impl[c.id] ? null : loadScript(c.file + V); });
+  ready.then(function () {
+    if (room !== r) return; var G = Impl[c.id]; if (!G || !G.Solo) throw new Error("no disponible");
+    view = new G.Solo($("on-gameroot"), { el: el, sfx: sfx, toast: toast, best: soloBest, store: soloStore, me: r.me, casino: function (action, data) { return Net.api(action, data); } });
+    maybeHowto(c);
+  }).catch(function () { toast("No se pudo cargar el juego. Revisá la conexión."); leaveRoom(); });
+}
 function enterLobby() { show("lobby"); renderLobby(); var c = room && byId(room.juego); if (c) maybeHowto(c); }
 function renderLobby() {
   if (!room) return; var r = room, c = byId(r.juego); if (!c) return;
-  $("lb-title").textContent = c.name; $("lb-sub").textContent = optSummary(r);
+  $("lb-title").textContent = c.name; $("lb-sub").textContent = optSummary(r) + (r.isHost ? (r.pub ? " · Sala pública: aparece en Salas abiertas" : " · Sala privada: solo con el código") : "");
   $("lb-code").textContent = r.code;
   var ul = $("lb-players"); ul.innerHTML = "";
   var o = r.isHost ? r.gopts : r.opts, teams = o && c.teams && c.teams(o);
@@ -252,13 +377,13 @@ function loadScript(src) {
 function startGame(opts, seats, rejoin) {
   if (!room) return; if ((game || starting) && rejoin) return; if (starting) return;
   var r = room, c = byId(r.juego); starting = true; queue = queue || [];
-  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "5"));
+  var ready = Impl[c.id] ? Promise.resolve() : loadScript(c.file + "?v=" + (window.ONLINE_V || "9"));
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id];
     if (!G) throw new Error("Juego no disponible");
     game = c; show("game"); $("on-gameroot").innerHTML = ""; renderBar();
     var hostApi = {
-      seats: seats.slice(), opts: opts, me: me,
+      seats: seats.slice(), opts: opts, me: r.me || me,
       send: function (u, d, unrel) { return r.sendTo(u, d, unrel); },
       all: function (d, unrel) { r.broadcast(d, unrel); },
       online: function (u) { var p = r.players.filter(function (x) { return x.u === u; })[0]; return !!(p && p.on); },
@@ -267,17 +392,19 @@ function startGame(opts, seats, rejoin) {
       chatGate: function (fn) { r.chatGate = fn || null; }
     };
     var viewApi = {
-      me: me, seats: seats.slice(), opts: opts, isHost: r.isHost, room: r,
+      me: r.me || me, seats: seats.slice(), opts: opts, isHost: r.isHost, room: r,
       act: function (d, unrel) { return r.send(d, unrel); },
       sfx: sfx, toast: toast, avatar: avatar, el: el, colorOf: colorOf, rm: RM,
       toLobby: function () { if (r.isHost) r.endGame(); },
-      rematch: function () { if (r.isHost) { r.endGame(); setTimeout(function () { r.startGame(r.gopts); }, 50); } },
+      rematch: function () { if (r.isHost) { r._rem = true; r.endGame(); r._rem = false; setTimeout(function () { if (room === r) r.startGame(r.gopts); }, 50); } },
       sys: function (t) { logLine(el("div", "on-msg game", t)); },
       chatLock: function (why) { setChatLock(why); }
     };
     if (r.isHost) host = new G.Host(hostApi);
     view = new G.View($("on-gameroot"), viewApi); starting = false;
     var q = queue || []; queue = null; q.forEach(function (d) { try { view.recv(d); } catch (e) { console.error("[view]", e); } });
+    if (r.local && G.Bot) r.players.forEach(function (p) { if (!p.bot) return;   // rivales de la compu
+      r.bots[p.u] = new G.Bot({ me: p.u, seats: seats.slice(), opts: opts, act: function (d, ms) { r.botAct(p.u, d, ms == null ? 650 + Math.random() * 750 : ms); } }); });
     if (r.isHost) host.start();
 
   }).catch(function (e) { starting = false; queue = null; toast(e.message); leaveRoom(); });
@@ -294,7 +421,7 @@ function stopGame() {
 }
 function renderBar() {
   if (!room || !game) return;
-  $("bar-title").textContent = game.name; $("bar-code").textContent = room.code;
+  $("bar-title").textContent = game.name; $("bar-code").textContent = room.local ? "vs compu" : room.code;
   $("bar-players").textContent = room.players.map(function (p) { return "@" + p.u + (p.on ? "" : " (off)"); }).join(" · ");
 }
 
@@ -315,7 +442,12 @@ function init() {
   function applyTheme(t) { document.documentElement.setAttribute("data-theme", t); $("header-theme-btn").textContent = t === "dark" ? "☀️" : "🌙"; }
   applyTheme(th);
   $("header-theme-btn").onclick = function () { th = th === "light" ? "dark" : "light"; try { localStorage.setItem("theme", th); } catch (e) {} applyTheme(th); };
-  renderGate(); renderGrid(); buildQuick();
+  renderGate(); buildFilters(); renderGrid(); buildQuick(); loadRooms(); roomsLoop();
+  $("rooms-refresh").onclick = function () { loadRooms(true); };
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && !$("v-home").classList.contains("on-hidden")) loadRooms(); });
+  var qT = null; $("q").addEventListener("input", function () { var v = this.value; clearTimeout(qT); qT = setTimeout(function () { F.q = v.trim().slice(0, 40); renderGrid(); }, 120); });
+  $("f-jug").addEventListener("change", function () { F.jug = this.value; saveF(); renderGrid(); });
+  $("f-reset").onclick = $("f-clear").onclick = function () { F = { q: "", modo: "", cat: "", jug: "" }; $("q").value = ""; saveF(); buildFilters(); renderGrid(); };
   $("lg-form").addEventListener("submit", doLogin);
   $("join-form").addEventListener("submit", function (e) { e.preventDefault(); joinCode($("join-code").value); });
   $("join-code").addEventListener("input", function () { var v = this.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 5); this.value = v; });
@@ -333,7 +465,7 @@ function init() {
   $("bar-leave").onclick = function () {
     modal(function (box, close) {
       box.setAttribute("aria-label", "Salir de la partida"); box.appendChild(el("h3", null, "¿Salir de la partida?"));
-      box.appendChild(el("p", "sub", room && room.isHost ? "Sos el host: si salís, la sala se cierra para todos." : "Podés volver a entrar con el mismo código mientras la sala siga abierta."));
+      box.appendChild(el("p", "sub", room && room.solo && game && game.casino ? (game.practice ? "Se termina la partida de práctica." : "Tus fichas quedan guardadas. Si dejaste una mano abierta, la retomás cuando vuelvas.") : room && room.solo ? "Volvés al catálogo (tu récord queda guardado en este navegador)." : room && room.local ? "Se termina la partida contra la compu." : room && room.isHost ? "Sos el host: si salís, la sala se cierra para todos." : "Podés volver a entrar con el mismo código mientras la sala siga abierta."));
       var row = el("div", "row"), no = el("button", "on-btn ghost", "Quedarme"), ok = el("button", "on-btn red", "Salir"); no.type = ok.type = "button";
       no.onclick = close; ok.onclick = function () { close(); leaveRoom(); }; row.appendChild(no); row.appendChild(ok); box.appendChild(row);
     });

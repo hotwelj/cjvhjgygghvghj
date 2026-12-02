@@ -231,16 +231,88 @@ Host.prototype.onRejoin = function (u) {
   this.push();
 };
 
-var core = { rank: rank, envido: envido, florVal: florVal, handWinner: handWinner, deck: deck, Mesa: Mesa, envNext: envNext, TRUCO: TRUCO, ENV: ENV };
-if (typeof module !== "undefined" && module.exports) module.exports = core;
-root.__trucoCore = core; root.__trucoHost = Host;
+
+/* ═════════ Compu ═════════ */
+var BEAT = (function () { var d = deck(), m = {}; d.forEach(function (c) { var r = rank(c), lo = 0; d.forEach(function (x) { if (rank(x) < r) lo++; }); m[c] = lo / 39; }); return m; })();
+function Bot(api) { var dif = (api.opts || {}).dif || "normal"; this.dif = dif; this.cfg = dif === "facil" ? { bluff: 0.25, noise: 0.25, rndCard: 0.45, env: 3 } : dif === "dificil" ? { bluff: 0.08, noise: 0, rndCard: 0, env: 0, qt: 0.52, envTh: 27 } : { bluff: 0.12, noise: 0.1, rndCard: 0.1, env: 0 }; this.api = api; this.me = api.seats.indexOf(api.me); this.n = api.seats.length; this.team = this.me % 2; this.key = ""; this.hid = -1; this.orig = null; this.bluff = false; }
+Bot.prototype.winProb = function (d) {
+  var t = this.team, mine = 0, his = 0, i;
+  d.res.forEach(function (r) { if (r === t) mine++; else if (r !== "p") his++; });
+  if (d.res.length && d.res[0] === "p") { mine += 0.5; his += 0.5; }
+  var opp = this.n / 2, partner = this.n > 2;
+  var seen = {}; if (this.dif === "dificil") { (this.orig || []).forEach(function (c) { seen[c] = 1; }); d.tricks.forEach(function (t) { t.cards.forEach(function (x) { seen[x.c] = 1; }); }); d.cur.forEach(function (x) { seen[x.c] = 1; }); }
+  var unseen = deck().filter(function (c) { return !seen[c]; });
+  var beat = function (c) { if (self.dif !== "dificil") return BEAT[c]; var r = rank(c), lo = 0; unseen.forEach(function (x) { if (rank(x) < r) lo++; }); return unseen.length ? lo / unseen.length : 1; }, self = this;
+  var qs = d.hand.map(function (c) { var b = Math.pow(beat(c), opp); return partner ? 1 - (1 - b) * 0.6 : b; }).sort(function (a, b) { return b - a; });
+  // el truco de esta baza ya en juego cuenta con lo que hay en la mesa
+  var need = Math.max(0, Math.ceil(2 - mine)), lose = Math.max(0, Math.ceil(2 - his));
+  if (need === 0) return 1; if (lose === 0) return 0;
+  function f(k, w, l) { if (w >= need) return 1; if (l >= lose) return 0; if (k >= qs.length) return 0.4; return qs[k] * f(k + 1, w + 1, l) + (1 - qs[k]) * f(k + 1, w, l + 1); }
+  return f(0, 0, 0);
+};
+Bot.prototype.pickCard = function (d) {
+  var h = d.hand.slice().sort(function (a, b) { return rank(a) - rank(b); }), t = this.team, self = this;
+  if (h.length === 1) return h[0];
+  if (!d.cur.length) {                                             // salgo yo
+    if (d.res.length === 0) return h.length === 3 ? h[1] : h[h.length - 1];
+    var wonAny = d.res.some(function (r) { return r === t; });
+    return wonAny || h.length === 2 ? h[h.length - 1] : h[0];
+  }
+  var best = -1, bestTeam = -1;
+  d.cur.forEach(function (x) { var r = rank(x.c); if (r > best) { best = r; bestTeam = x.s % 2; } else if (r === best && x.s % 2 !== bestTeam) bestTeam = -1; });
+  var last = d.cur.length === this.n - 1;
+  if (bestTeam === t && (last || best >= 10)) return h[0];          // gana mi compañero: tiro la más baja
+  for (var i = 0; i < h.length; i++) if (rank(h[i]) > best) return h[i];   // la más baja que gane
+  for (i = 0; i < h.length; i++) if (rank(h[i]) === best && d.res.length && d.res[0] === t) return h[i];   // parda que me sirve
+  return h[0];
+};
+Bot.prototype.recv = function (d) {
+  if (!d || d.k !== "s" || d.phase !== "play" || d.paused || d.over) return;
+  if (d.hid !== this.hid) { this.hid = d.hid; this.orig = d.hand.slice(); this.bluff = Math.random() < this.cfg.bluff; }
+  var av = d.av, p = d.pend, me = this.me, n = this.n, t = this.team, self = this;
+  var mustAnswer = p && p.caller !== t && (p.seat + 1) % n === me;  // contesta el de la derecha del que cantó
+  var myTurn = !p && d.turn === me && av.play;
+  if (!mustAnswer && !myTurn) return;
+  var key = JSON.stringify([d.hid, d.res, d.cur.length, p, d.lvl, d.hand.length, d.hold, av, d.score]); if (key === this.key) return; this.key = key;
+  var api = this.api, env = envido(this.orig) + (this.cfg.env ? Math.round((Math.random() - 0.5) * 2 * this.cfg.env) : 0), P = Math.max(0, Math.min(1, this.winProb(d) + (Math.random() - 0.5) * 2 * this.cfg.noise)), R = Math.random();
+  var my = d.score[t], op = d.score[1 - t], target = d.target;
+  function A(a, ms) { api.act({ k: "a", a: a }, ms); }
+  function has(x) { return av.env.indexOf(x) > -1; }
+  if (mustAnswer && p.type === "envido") {
+    var last = p.chain[p.chain.length - 1], stake = p.chain.length;
+    if (last === "falta") { A({ k: env >= 31 || (env >= 28 && op >= target - 5) || target - op <= 2 ? "quiero" : "noquiero" }); return; }
+    if (env >= 31 && R < 0.6 && (has("real") || has("falta"))) { A({ k: "envido", t: has("real") ? "real" : "falta" }); return; }
+    if (env >= 29 && stake === 1 && has("envido") && R < 0.35) { A({ k: "envido", t: "envido" }); return; }
+    var th = (this.cfg.envTh || 26) + stake + (d.mano % 2 === t ? -1 : 0); A({ k: env >= th || (env >= th - 3 && R < 0.35) ? "quiero" : "noquiero" }); return;
+  }
+  if (mustAnswer && p.type === "truco") {
+    if (av.env.length && env >= 27) { A({ k: "envido", t: env >= 31 && has("real") ? "real" : "envido" }); return; }   // el envido va primero
+    if (av.truco && (P > 0.78 || (this.bluff && R < 0.25))) { A({ k: "truco" }); return; }
+    A({ k: P > (this.cfg.qt || 0.45) + 0.05 * (p.lvl - 2) || (this.bluff && P > 0.25) ? "quiero" : "noquiero" }); return;
+  }
+  // mi turno
+  if (av.env.length) {
+    if (env >= 31 && R < 0.4 && has("real")) { A({ k: "envido", t: "real" }); return; }
+    if (env >= 28 || (env >= 25 && R < 0.3) || (env < 20 && this.bluff && R < 0.3)) { A({ k: "envido", t: "envido" }); return; }
+  }
+  if (av.truco && d.lvl < 4) {
+    var tw = this.cfg.tw || 0, want = (av.truco === 2 ? 0.66 : av.truco === 3 ? 0.78 : 0.88) + tw;
+    if (P >= want && R < 0.75 || (this.bluff && d.res.length >= 1 && R < 0.2)) { A({ k: "truco" }); return; }
+  }
+  if (d.lvl >= 3 && P < 0.08 && d.cur.length === 0) { A({ k: "mazo" }); return; }
+  var card = Math.random() < this.cfg.rndCard ? d.hand[Math.floor(Math.random() * d.hand.length)] : this.pickCard(d);
+  A({ k: "play", c: card }, 700 + Math.random() * 700);
+};
+var core = { rank: rank, envido: envido, florVal: florVal, handWinner: handWinner, deck: deck, Mesa: Mesa, envNext: envNext, TRUCO: TRUCO, ENV: ENV, Bot: Bot };
+if (typeof module !== "undefined" && module.exports) { core.Host = Host; module.exports = core; }
+root.__trucoCore = core; root.__trucoHost = Host; root.__trucoBot = Bot;
 })(typeof window !== "undefined" ? window : globalThis);
 /* Parte B: vista del Truco */
 (function () {
 "use strict";
 var C = window.__trucoCore, Host = window.__trucoHost;
 
-var cardSvg = window.SpanishCards.svg, BACK = window.SpanishCards.back, cname = window.SpanishCards.name;
+var cardSvg = window.SpanishCards.svg, BACK = window.SpanishCards.back, cname = window.SpanishCards.name; window.SpanishCards.preload();
 
 /* ── Vista ── */
 function View(root, api) {
@@ -488,10 +560,10 @@ View.prototype.final = function (d) {
   if (this.n === 2) b.firstChild.textContent = won ? "¡Ganaste!" : "Perdiste";
   b.appendChild(el("p", null, (d.over.forfeit ? "Se desconectó un jugador. " : "") + "Resultado: " + this.tname(0) + " " + d.score[0] + " – " + d.score[1] + " " + this.tname(1)));
   var row = el("div", "row");
-  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", "Volver a la sala"); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
+  if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
 View.prototype.destroy = function () { this.timers.forEach(clearTimeout); this.timers = []; if (this.mwin) this.mwin.remove(); document.body.classList.remove("trm-left", "trm-right"); window.removeEventListener("resize", this.onResize); document.removeEventListener("keydown", this.onEsc); };
-window.OnlineGames.register("truco", { Host: Host, View: View });
+window.OnlineGames.register("truco", { Host: Host, View: View, Bot: window.__trucoBot });
 })();
