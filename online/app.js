@@ -235,9 +235,9 @@ function openPlay(c, force) {
         if (!(c.solo || c.casino)) (c.options || []).concat(c.botOptions || []).forEach(function (o) { segOpt(body, o, optsOff); });
         ok.className = "on-btn green"; ok.textContent = "¡Jugar!";
       } else {
-        T = onl; if (!optsOn) { optsOn = defaults(T); if (T.mesa) optsOn.fichas = "reales"; }   // en mesa online arrancan las fichas del casino
+        T = onl; if (!optsOn) { optsOn = defaults(T); (T.onlineOptions || []).forEach(function (o) { optsOn[o.id] = o.def; }); if (T.mesa) optsOn.fichas = "reales"; }   // en mesa online arrancan las fichas del casino
         sub.textContent = c.online ? "Abrís una mesa y tus amigos se sientan con el código. Con «las del casino» se juega con las fichas de verdad." : "Vos sos el host: la partida corre en tu navegador. Después compartís el código.";
-        T.options.forEach(function (o) { segOpt(body, o, optsOn); });
+        T.options.concat(T.onlineOptions || []).forEach(function (o) { segOpt(body, o, optsOn); });
         segOpt(body, { id: "pub", label: "Sala", values: [[true, "Pública (aparece en Salas abiertas)"], [false, "Privada (solo con código)"]] }, { pub: pub }, function (v) { pub = v; try { localStorage.setItem("on_pub", pub ? "1" : "0"); } catch (e) {} });
         ok.className = "on-btn"; ok.textContent = "Crear sala";
       }
@@ -246,10 +246,11 @@ function openPlay(c, force) {
       if (mode === "off") {
         close(); if (c.solo || c.casino) { openSolo(c); return; }
         var n = c.bots ? c.bots(optsOff) : c.players(optsOff)[0] - 1; if (room) leaveRoom();
-        var r = new Net.LocalRoom(c.id, optsOff, BOTNAMES.slice(0, Math.max(1, n))); setRoom(r); r.startGame(optsOff); return;
+        var bn = BOTNAMES.slice(0, Math.max(1, n)); if (c.hostBots) optsOff.cpu = bn;                   // en estos juegos las compus las maneja el host
+        var r = new Net.LocalRoom(c.id, optsOff, bn); setRoom(r); r.startGame(optsOff); return;
       }
       ok.disabled = true; ok.textContent = "Creando…"; err.textContent = "";
-      var opts = optsOn, pr = T.players(opts), parts = [T.name]; T.options.forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
+      var opts = optsOn, pr = T.players(opts), parts = [T.name]; T.options.concat(T.onlineOptions || []).forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
       var info = parts.join(" · ").replace(/[^\p{L}\p{N} ·,.:()\-–]/gu, "").slice(0, 60);
       Net.Room.create(T.id, pr[1], pub, info).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
         .catch(function (e) { err.textContent = e.message; ok.disabled = false; ok.textContent = "Crear sala"; });
@@ -300,7 +301,7 @@ function cleanup() {
   try { sessionStorage.removeItem("js_online_room"); } catch (e) {}
   $("banner").classList.add("on-hidden"); show("home");
 }
-function leaveRoom() { var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); setTimeout(loadRooms, 300); }
+function leaveRoom() { setPaused(false, true); $("bar-pause").classList.add("on-hidden"); var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); setTimeout(loadRooms, 300); }
 
 /* ───────── Lobby ───────── */
 function optSummary(r) {
@@ -308,7 +309,7 @@ function optSummary(r) {
   if (!c) return "";
   var o = r.isHost ? r.gopts : r.opts;
   if (!o) return c.name;
-  c.options.forEach(function (op) { op.values.forEach(function (v) { if (o[op.id] === v[0]) parts.push(v[1]); }); });
+  c.options.concat(c.onlineOptions || []).forEach(function (op) { op.values.forEach(function (v) { if (o[op.id] === v[0]) parts.push(v[1]); }); });
   return parts.join(" · ");
 }
 /* ───────── Contra la compu ───────── */
@@ -330,7 +331,7 @@ function openSolo(c) {
   if (room) leaveRoom();
   var r = { local: true, solo: true, juego: c.id, code: "", me: Net.creds().un, players: [], leave: function () {}, on: function () {} };
   room = r; game = c; $("v-game").classList.add("is-local"); show("game");
-  $("bar-title").textContent = c.name; $("bar-code").textContent = c.casino ? "casino" : "solo"; $("bar-players").textContent = "";
+  $("bar-title").textContent = c.name; $("bar-code").textContent = c.casino ? "casino" : "solo"; $("bar-players").textContent = ""; $("bar-pause").classList.remove("on-hidden");
   var V = "?v=" + ONV(), base = loadDeps(c.casino && !c.deps ? { deps: ["online/casino/base.js"] } : c);
   var ready = base.then(function () { return Impl[c.id] ? null : loadScript(c.file + V); });
   ready.then(function () {
@@ -380,11 +381,11 @@ function logLine(node) {
 function logSys(t) { logLine(el("div", "on-msg sys", t)); }
 function onChat(u, m) {
   var d = el("div", "on-msg"), b = el("b", null, "@" + u); d.appendChild(b); d.appendChild(document.createTextNode(": " + m)); logLine(d);
-  if (game && !gchatOpen) { var bub = el("div", "on-bubble"); var b2 = el("b", null, "@" + u + " "); bub.appendChild(b2); bub.appendChild(document.createTextNode(m)); var bx = $("bubbles"); bx.appendChild(bub); while (bx.children.length > 4) bx.firstChild.remove(); setTimeout(function () { bub.remove(); }, 3700); sfx("tick"); }
+  if (game && (!gchatOpen || (room && room.local))) { var bub = el("div", "on-bubble"); var b2 = el("b", null, "@" + u + " "); bub.appendChild(b2); bub.appendChild(document.createTextNode(m)); var bx = $("bubbles"); bx.appendChild(bub); while (bx.children.length > 4) bx.firstChild.remove(); setTimeout(function () { bub.remove(); }, 3700); sfx("tick"); }
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "12"; }
+function ONV() { return window.ONLINE_V || "13"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -409,8 +410,8 @@ function startGame(opts, seats, rejoin) {
       send: function (u, d, unrel) { return r.sendTo(u, d, unrel); },
       all: function (d, unrel) { r.broadcast(d, unrel); },
       online: function (u) { var p = r.players.filter(function (x) { return x.u === u; })[0]; return !!(p && p.on); },
-      timer: function (fn, ms) { return setTimeout(function () { if (room === r && host) fn(); }, ms); },
-      interval: function (fn, ms) { var id = setInterval(function () { if (room === r && host) fn(); }, ms); hostTimers.push(id); return id; },
+      timer: function (fn, ms) { var f = function () { if (room === r && host) fn(); }; return r.local ? r._later(f, ms) : setTimeout(f, ms); },
+      interval: function (fn, ms) { var it = { fn: function () { if (room === r && host && !paused) fn(); }, ms: ms }; it.id = setInterval(it.fn, ms); hostTimers.push(it); return it; },
       chatGate: function (fn) { r.chatGate = fn || null; }
     };
     var viewApi = {
@@ -426,7 +427,7 @@ function startGame(opts, seats, rejoin) {
     view = new G.View($("on-gameroot"), viewApi); starting = false;
     var q = queue || []; queue = null; q.forEach(function (d) { try { view.recv(d); } catch (e) { console.error("[view]", e); } });
     if (r.local && G.Bot) r.players.forEach(function (p) { if (!p.bot) return;   // rivales de la compu
-      r.bots[p.u] = new G.Bot({ me: p.u, seats: seats.slice(), opts: opts, act: function (d, ms) { r.botAct(p.u, d, ms == null ? 650 + Math.random() * 750 : ms); } }); });
+      r.bots[p.u] = new G.Bot({ me: p.u, seats: seats.slice(), opts: opts, act: function (d, ms) { r.botAct(p.u, d, ms == null ? 650 + Math.random() * 750 : ms); }, say: function (m) { if (r.botSay) r.botSay(p.u, m); } }); });
     if (r.isHost) host.start();
 
   }).catch(function (e) { starting = false; queue = null; toast(e.message); leaveRoom(); });
@@ -438,15 +439,29 @@ function setChatLock(why) {
 }
 function stopGame() {
   if (view && view.destroy) { try { view.destroy(); } catch (e) {} }
-  hostTimers.forEach(clearInterval); hostTimers = []; if (room) room.chatGate = null; setChatLock(null);
+  hostTimers.forEach(function (it) { clearInterval(it.id); }); hostTimers = []; setPaused(false, true); if (room) room.chatGate = null; setChatLock(null);
   view = null; host = null; game = null; queue = null; starting = false; $("on-gameroot").innerHTML = ""; $("bubbles").innerHTML = "";
 }
 function renderBar() {
+  $("bar-pause").classList.toggle("on-hidden", !canPause());
   if (!room || !game) return;
   $("bar-title").textContent = game.name; $("bar-code").textContent = room.local ? "vs compu" : room.code;
   $("bar-players").textContent = room.players.map(function (p) { return "@" + p.u + (p.on ? "" : " (off)"); }).join(" · ");
 }
 
+/* ───────── Pausa (solo juegos offline: contra la compu, minijuegos y casino solo) ───────── */
+var paused = false;
+function canPause() { return !!(room && room.local && (game || room.solo)); }
+function setPaused(on, silent) {
+  on = !!on && canPause(); if (on === paused) return; paused = on;
+  if (room && room.pause) { if (on) room.pause(); else room.resume(); }
+  if (host && host.onPause) { try { host.onPause(on); } catch (e) {} }
+  if (view) { try { if (on && view.pause) view.pause(); else if (!on && view.resume) view.resume(); } catch (e) { console.error("[pausa]", e); } }
+  if (!on && host && host.last != null) host.last = (root.performance && performance.now) ? performance.now() : Date.now();   // que la física no "salte" al volver
+  $("pause-ov").classList.toggle("on-hidden", !on); $("bar-pause").textContent = on ? "▶ Seguir" : "⏸ Pausa"; $("bar-pause").setAttribute("aria-pressed", String(on));
+  if (on) { $("pause-go").focus(); if (!silent) sfx("click"); } else if (!silent) sfx("tick");
+}
+var root = window;
 /* ───────── Chat rápido ───────── */
 var QUICK = ["¡Buena!", "GG", "Uy…", "¡Dale!", "Jajaja", "¡Qué suerte!", "Pará, pará…", "Revancha?"];
 function buildQuick() {
@@ -479,6 +494,17 @@ function init() {
   $("lb-leave").onclick = leaveRoom;
   $("lb-howto").onclick = function () { if (room) howto(byId(room.juego)); };
   $("bar-howto").onclick = function () { if (game) howto(game); };
+  $("bar-pause").onclick = function () { setPaused(!paused); };
+  $("pause-go").onclick = function () { setPaused(false); };
+  $("pause-how").onclick = function () { if (game) howto(game); };
+  $("pause-exit").onclick = function () { setPaused(false, true); $("bar-leave").click(); };
+  document.addEventListener("keydown", function (e) {
+    if (!canPause() || $("v-game").classList.contains("on-hidden") || document.querySelector(".on-modal")) return;
+    var tg = e.target, typing = tg && (tg.tagName === "INPUT" || tg.tagName === "TEXTAREA" || tg.isContentEditable);
+    if ((e.key === "p" || e.key === "P") && !typing && game && game.rt || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setPaused(!paused); return; }
+    if (paused && !(["Tab", "Enter", " "].indexOf(e.key) > -1 && $("pause-ov").contains(document.activeElement))) { e.stopPropagation(); if (e.key !== "Tab") e.preventDefault(); }   // en pausa, el juego no recibe teclas
+  }, true);
+  document.addEventListener("visibilitychange", function () { if (document.hidden && canPause() && !paused && game && game.rt) setPaused(true, true); });   // si cambiás de pestaña en un juego en tiempo real, se pausa solo
   $("gchat-form").addEventListener("submit", function (e) { e.preventDefault(); var i = $("gchat-in"); if (room && i.value.trim() && !i.disabled) { room.say(i.value); i.value = ""; } });
   var mq = window.matchMedia("(max-width: 999px)");
   var setOpen = function (open) { gchatOpen = open; $("g-chat").classList.toggle("closed", !open); $("gchat-toggle").setAttribute("aria-expanded", String(open)); if (open) { unread = 0; $("gchat-badge").classList.add("on-hidden"); var g = $("glog"); g.scrollTop = g.scrollHeight; } };

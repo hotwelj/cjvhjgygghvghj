@@ -103,22 +103,40 @@ function equity(cards, board, nOpp, iters) {
   }
   return win / iters;
 }
-function botDecide(m, i, dif) {
+/* Estilos de juego de las compus (como en una mesa de verdad):
+   roca: juega pocas manos y solo apuesta con juego · tiburón: agresivo pero con criterio · maníaco: sube con cualquier cosa
+   pescador: paga todo para ver · zorro: se hace el que no tiene y después sube */
+var ESTILOS = {
+  roca: { loose: -0.07, bluff: 0.02, aggr: 0.6, slow: 0.05, hero: 0.02, frase: ["Esta la pago.", "Me retiro, no da."] },
+  tiburon: { loose: 0.0, bluff: 0.1, aggr: 1.05, slow: 0.15, hero: 0.06, frase: ["Subo. ¿Te animás?", "Vamos a ver qué tenés."] },
+  maniaco: { loose: 0.12, bluff: 0.24, aggr: 1.45, slow: 0.02, hero: 0.12, frase: ["¡Subo! Esto no se mira, se juega.", "All-in y que sea lo que sea 😎"] },
+  pescador: { loose: 0.16, bluff: 0.03, aggr: 0.45, slow: 0.05, hero: 0.2, frase: ["Pago, quiero ver.", "Yo sigo, me gusta mirar."] },
+  zorro: { loose: 0.03, bluff: 0.13, aggr: 1.0, slow: 0.35, hero: 0.08, frase: ["Paso… por ahora.", "Mmm, interesante."] }
+};
+var BOT_ESTILO = { Rulo: "tiburon", Pocha: "zorro", Tano: "maniaco", Mecha: "roca", Chelo: "pescador" };
+function botDecide(m, i, dif, est) {
   var x = m.p[i], L = m.legal(i), nOpp = m.p.filter(function (y, j) { return j !== i && !y.folded; }).length;
-  var cfg = dif === "facil" ? { it: 80, noise: 0.22, bluff: 0.04, loose: 0.12 } : dif === "dificil" ? { it: 260, noise: 0.03, bluff: 0.09, loose: 0 } : { it: 150, noise: 0.1, bluff: 0.06, loose: 0.05 };
+  var E = ESTILOS[est || BOT_ESTILO[x.name] || "tiburon"] || ESTILOS.tiburon;
+  var cfg = dif === "facil" ? { it: 80, noise: 0.22, k: 0.6 } : dif === "dificil" ? { it: 260, noise: 0.03, k: 1 } : { it: 150, noise: 0.1, k: 0.85 };
   var eq = equity(x.cards, m.board, nOpp, cfg.it) + (Math.random() - 0.5) * 2 * cfg.noise, pot = m.pot();
   var odds = L.call / Math.max(1, pot + L.call), R = Math.random();
-  var strong = eq > (nOpp > 2 ? 0.45 : nOpp === 2 ? 0.55 : 0.66);
-  if (L.canRaise && (strong && R < 0.75 || (R < cfg.bluff && m.street < 3))) {
-    var size = eq > 0.8 ? pot : Math.round(pot * (0.5 + Math.random() * 0.25));
-    var to = Math.max(L.minTo, m.curBet + Math.max(m.bb, size)); if (eq > 0.9 && m.street >= 2 && R < 0.4) to = L.maxTo;
+  var strong = eq > (nOpp > 2 ? 0.45 : nOpp === 2 ? 0.55 : 0.66) - (E.aggr - 1) * 0.06;
+  var scared = m.p.some(function (y, j) { return j !== i && !y.folded && y.allin; });            // alguien fue all-in: menos faroles
+  var bluffNow = !scared && m.street < 3 && R < E.bluff * cfg.k * (nOpp > 2 ? 0.5 : 1);
+  var semi = !scared && m.street >= 1 && m.street < 3 && eq > 0.32 && eq < 0.5 && R < E.bluff * 1.4 * cfg.k;   // proyecto: sube para robar o completar
+  if (L.canRaise && strong && eq > 0.82 && m.street < 2 && R < E.slow) { x.say = "Paso… por ahora."; return L.check ? { k: "check" } : { k: "call" }; }   // se hace el que no tiene
+  if (L.canRaise && (strong && R < 0.75 * Math.min(1.25, E.aggr) || bluffNow || semi)) {
+    var size = eq > 0.8 ? pot : Math.round(pot * (0.45 + Math.random() * 0.3) * (E.aggr > 1.2 ? 1.35 : 1));
+    var to = Math.max(L.minTo, m.curBet + Math.max(m.bb, size)); if ((eq > 0.9 && m.street >= 2 && R < 0.4) || (E.aggr > 1.3 && R < 0.06)) to = L.maxTo;
+    if (Math.random() < 0.3) x.say = E.frase[0]; if (to >= L.maxTo && E.frase[1]) x.say = E.frase[1];
     return { k: "raise", to: to };
   }
   if (L.check) return { k: "check" };
-  if (eq + cfg.loose >= odds + (dif === "dificil" ? 0.03 : 0)) return { k: "call" };
+  var need = odds + (dif === "dificil" ? 0.03 : 0) - E.loose * cfg.k;
+  if (eq >= need || (eq > need - 0.12 && R < E.hero * cfg.k)) { if (eq < need && Math.random() < 0.5) x.say = E.frase[0]; return { k: "call" }; }   // a veces paga para "ver si es mentira"
   return { k: "fold" };
 }
-var core = { Mesa: Mesa, botDecide: botDecide, equity: equity };
+var core = { ESTILOS: ESTILOS, Mesa: Mesa, botDecide: botDecide, equity: equity };
 if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
 
 /* ═════════ Vista ═════════ */
@@ -149,7 +167,7 @@ Solo.prototype.deal = function () { this.m.newHand(); this.prevBoard = []; this.
 Solo.prototype.loop = function () {
   var self = this, m = this.m; clearTimeout(this.t);
   if (m.over) return this.endHand();
-  if (m.p[m.cur].bot) { this.t = setTimeout(function () { var a = botDecide(m, m.cur, self.dif); m.act(m.cur, a); self.api.sfx(a.k === "fold" ? "tick" : "place"); self.paint(); self.loop(); }, 650 + Math.random() * 600); }
+  if (m.p[m.cur].bot) { this.t = setTimeout(function () { m.p.forEach(function (y) { y.say = ""; }); var a = botDecide(m, m.cur, self.dif); m.act(m.cur, a); self.api.sfx(a.k === "fold" ? "tick" : "place"); self.paint(); self.loop(); }, 650 + Math.random() * 600); }
 };
 Solo.prototype.you = function (a) { if (this.m.cur !== 0 || this.m.over) return; if (this.m.act(0, a)) { this.api.sfx("place"); this.paint(); this.loop(); } };
 Solo.prototype.paint = function () {
@@ -164,7 +182,7 @@ Solo.prototype.paint = function () {
     if (cs.dataset.k !== key) { cs.dataset.k = key; U.hand(cs, want, []); }
     s.querySelector(".tx-name").textContent = i === 0 ? "Vos" : x.name;
     s.querySelector(".tx-stack").textContent = x.out ? "Afuera" : U.fmt(x.stack);
-    s.querySelector(".tx-say").textContent = x.last || ""; s.querySelector(".tx-bet").textContent = x.bet ? U.fmt(x.bet) : "";
+    s.querySelector(".tx-say").textContent = x.say && x.last ? x.last + " · " + x.say : x.last || ""; s.querySelector(".tx-bet").textContent = x.bet ? U.fmt(x.bet) : "";
   });
   // acciones
   this.act.innerHTML = "";
@@ -194,6 +212,8 @@ Solo.prototype.endHand = function () {
   this.act.innerHTML = ""; var nb = this.api.el("button", "on-btn", "Siguiente mano"); nb.type = "button"; nb.onclick = function () { clearTimeout(self.t); self.ban.hide(); self.deal(); }; this.act.appendChild(nb);
   this.t = setTimeout(function () { self.ban.hide(); self.deal(); }, 5200);
 };
+Solo.prototype.pause = function () { clearTimeout(this.t); this.held = true; };
+Solo.prototype.resume = function () { if (!this.held) return; this.held = false; var self = this; if (this.m && this.m.over) this.t = setTimeout(function () { self.ban.hide(); self.deal(); }, 2500); else this.loop(); };
 Solo.prototype.destroy = function () { clearTimeout(this.t); };
 root.OnlineGames.register("texas", { Solo: Solo });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -334,7 +334,13 @@ function LocalRoom(juego, opts, bots) {
   this.max = this.players.length; this.gopts = opts; this.opts = opts; this.gmin = this.players.length;
 }
 LocalRoom.prototype.on = Room.prototype.on; LocalRoom.prototype.off = Room.prototype.off; LocalRoom.prototype._emit = Room.prototype._emit;
-LocalRoom.prototype._later = function (fn, ms) { var self = this, id = setTimeout(function () { var i = self._t.indexOf(id); if (i > -1) self._t.splice(i, 1); if (self.state !== "closed") fn(); }, ms || 0); this._t.push(id); };
+LocalRoom.prototype._later = function (fn, ms) {                  // timers que se pueden pausar (para la pausa de los juegos offline)
+  var self = this, T = { fn: fn, due: Date.now() + (ms || 0), id: 0 };
+  var run = function () { var i = self._t.indexOf(T); if (i > -1) self._t.splice(i, 1); if (self.state !== "closed") fn(); };
+  T.run = run; this._t.push(T); if (!this.paused) T.id = setTimeout(run, ms || 0); return T;
+};
+LocalRoom.prototype.pause = function () { if (this.paused) return; this.paused = Date.now(); this._t.forEach(function (T) { clearTimeout(T.id); T.left = Math.max(0, T.due - Date.now()); }); };
+LocalRoom.prototype.resume = function () { if (!this.paused) return; this.paused = 0; var now = Date.now(); this._t.forEach(function (T) { T.due = now + T.left; T.id = setTimeout(T.run, T.left); }); };
 LocalRoom.prototype.sendTo = function (user, d) {
   var copy = JSON.stringify(d), self = this;
   if (user === this.me) { Promise.resolve().then(function () { if (self.state !== "closed") self._emit("msg", JSON.parse(copy)); }); return true; }
@@ -345,10 +351,11 @@ LocalRoom.prototype.broadcast = function (d) { for (var i = 0; i < this.players.
 LocalRoom.prototype._hostIn = function (from, d) { if (this.onHostMsg && this.state !== "closed") { try { this.onHostMsg(from, d); } catch (e) { console.error("[net] onHostMsg", e); } } };
 LocalRoom.prototype.send = function (d) { var self = this, copy = JSON.stringify(d); Promise.resolve().then(function () { self._hostIn(self.me, JSON.parse(copy)); }); return true; };
 LocalRoom.prototype.botAct = function (user, d, ms) { var self = this, copy = JSON.stringify(d); this._later(function () { self._hostIn(user, JSON.parse(copy)); }, ms || 0); };
+LocalRoom.prototype.botSay = function (user, m) { var self = this; m = String(m || "").slice(0, 140); if (m) this._later(function () { self._emit("chat", user, m); }, 250 + Math.random() * 500); };
 LocalRoom.prototype.say = function (m) { m = String(m || "").slice(0, 140); if (m.trim()) this._emit("chat", this.me, m); };
 LocalRoom.prototype.startGame = function (opts) { this.state = "playing"; this.opts = opts || {}; this.seats = this.players.map(function (p) { return p.u; }); this._emit("start", this.opts, this.seats); };
 LocalRoom.prototype.endGame = function () { this.state = "lobby"; this.seats = []; this._emit("end"); };
-LocalRoom.prototype.leave = function () { this.state = "closed"; this._t.forEach(clearTimeout); this._t = []; this.bots = {}; };
+LocalRoom.prototype.leave = function () { this.state = "closed"; this._t.forEach(function (T) { clearTimeout(T.id); }); this._t = []; this.bots = {}; };
 LocalRoom.prototype.kick = function () {}; LocalRoom.prototype.reorder = function () {};
 
 window.OnlineNet = { Room: Room, LocalRoom: LocalRoom, creds: creds, api: api };

@@ -234,23 +234,57 @@ Host.prototype.onRejoin = function (u) {
 
 /* ═════════ Compu ═════════ */
 var BEAT = (function () { var d = deck(), m = {}; d.forEach(function (c) { var r = rank(c), lo = 0; d.forEach(function (x) { if (rank(x) < r) lo++; }); m[c] = lo / 39; }); return m; })();
+/* Compus con personalidad: cada una juega distinto y habla en la mesa.
+   chamuyero: miente mucho y le encanta el farol · picante: sube todo, retruca con poco · zorro: se calla las buenas y te lee · cauteloso: juega seguro */
+var TIPOS = {
+  chamuyero: { miente: 1.9, envLie: 0.3, callBluff: 0.3, raise: 1.05, calla: 0.1, mazo: 0.6, habla: 0.6, hola: "Hoy vengo cargado, avisados están 😏" },
+  picante: { miente: 1.2, envLie: 0.16, callBluff: 0.24, raise: 1.6, calla: 0.05, mazo: 0.3, habla: 0.55, hola: "¡Juguemos el bueno!" },
+  zorro: { miente: 0.95, envLie: 0.12, callBluff: 0.2, raise: 1.0, calla: 0.45, mazo: 0.8, habla: 0.35, hola: "A ver qué traés…" },
+  cauteloso: { miente: 0.45, envLie: 0.05, callBluff: 0.09, raise: 0.7, calla: 0.15, mazo: 1.3, habla: 0.3, hola: "Tranqui, de a poco." }
+};
+var FRASES = {
+  truco: ["Ahí va el truco, a ver quién aguanta.", "¡Truco! Juguemos el bueno.", "Truco… ¿te la bancás?"], retruco: ["¡Quiero retruco! Esto se pone lindo.", "Retruco, vamos a ver.", "¡Quiero retruco!"],
+  vale4: ["¡Quiero vale cuatro!", "Vale cuatro, si te animás."], envido: ["¡Envido! Con estas me animo.", "Envido, para arrancar.", "Envido."],
+  real: ["Real envido, para que no se duerman."], falta: ["Falta envido, ¿te achicás?", "Falta envido y a cobrar."],
+  quiero: ["¡Quiero! A jugar.", "Quiero, a ver si es cierto.", "Quiero, eso me huele a mentira."], noquiero: ["No quiero, esta la dejo pasar.", "Paso, la próxima es mía.", "No quiero."],
+  winBluff: ["Mentira, no tenía nada 😏", "El truco es de mentirosos 😎", "Con esto ganamos… y no tenía ni una."], win: ["¡Vamos!", "Esa salió bien.", "Qué manera de ligar."],
+  lose: ["Bien jugado.", "Esa fue tuya.", "No veo una, pero ya va a venir."], mazo: ["Me voy al mazo, no veo una."], pillado: ["Te la vi venir 😉", "Sabía que era mentira."]
+};
 function Bot(api) {
   var dif = (api.opts || {}).dif || "normal", R = Math.random; this.dif = dif;
-  this.cfg = dif === "facil" ? { bluff: 0.25, noise: 0.25, rndCard: 0.45, env: 3, read: 0 } : dif === "dificil" ? { bluff: 0.14, noise: 0, rndCard: 0, env: 0, qt: 0.52, envTh: 27, read: 1 } : { bluff: 0.12, noise: 0.12, rndCard: 0.12, env: 1, read: 0 };
-  // personalidad del partido: cada compu juega distinto (más mentirosa, más callada, más de envido)
-  this.pers = { miente: 0.6 + R() * 0.9, calla: R() < 0.5 ? 0.15 + R() * 0.3 : 0.05, envido: 0.8 + R() * 0.5, salida: R() };
-  // lo que va aprendiendo del rival: si se achica cuando le cantan, si acepta todo, si miente el envido
-  this.rv = { trucoCall: 0, trucoFold: 0, envCall: 0, envFold: 0 }; this.lastPend = null; this.lastHid = -1;
-  this.api = api; this.me = api.seats.indexOf(api.me); this.n = api.seats.length; this.team = this.me % 2; this.key = ""; this.hid = -1; this.orig = null; this.bluff = false;
+  this.cfg = dif === "facil" ? { bluff: 0.2, noise: 0.25, rndCard: 0.45, env: 3, read: 0 } : dif === "dificil" ? { bluff: 0.16, noise: 0, rndCard: 0, env: 0, qt: 0.52, envTh: 27, read: 1 } : { bluff: 0.14, noise: 0.12, rndCard: 0.12, env: 1, read: 0.35 };
+  var ks = Object.keys(TIPOS); this.tipo = ks[Math.floor(R() * ks.length)]; this.T = TIPOS[this.tipo];
+  this.pers = { miente: this.T.miente * (0.8 + R() * 0.4), calla: this.T.calla, envido: 0.8 + R() * 0.5, salida: R() };
+  // lo que va aprendiendo del rival: si se achica, si acepta todo, si miente cuando canta
+  this.rv = { trucoCall: 0, trucoFold: 0, envCall: 0, envFold: 0, rCalls: 0, rBluffs: 0 }; this.lastPend = null; this.lastHid = -1; this.rivCalled = false; this.prevTricks = null;
+  this.api = api; this.me = api.seats.indexOf(api.me); this.n = api.seats.length; this.team = this.me % 2; this.key = ""; this.hid = -1; this.orig = null; this.bluff = false; this.lastSay = 0; this.greeted = false;
 }
-Bot.prototype.learn = function (d) {                 // mira cómo le contesta el rival a lo que canta mi equipo
-  var t = this.team, lp = this.lastPend, self = this, ek = d.hid + JSON.stringify(d.evs || []);
-  if (lp && lp.caller === t && ek !== this.lastEv) (d.evs || []).forEach(function (e) {
-    if (e.k !== "say" || e.seat % 2 === t) return; var no = /^no quiero/i.test(e.t), si = /^quiero/i.test(e.t);
-    if (no || si) { var k = lp.type === "truco" ? "truco" : "env"; self.rv[k + "Call"]++; if (no) self.rv[k + "Fold"]++; }
-  });
-  this.lastEv = ek; this.lastPend = d.pend ? { type: d.pend.type, caller: d.pend.caller } : null;
+Bot.prototype.say = function (k, force) {             // charla de mesa (con moderación)
+  if (!this.api.say) return; var now = Date.now(), L = FRASES[k] || [k];
+  if (!force && (now - this.lastSay < 3500 || Math.random() > this.T.habla)) return;
+  this.lastSay = now; this.api.say(L[Math.floor(Math.random() * L.length)]);
 };
+Bot.prototype.learn = function (d) {                 // mira cómo contesta el rival y si mentía cuando cantaba
+  var t = this.team, lp = this.lastPend, self = this, ek = d.hid + JSON.stringify(d.evs || []);
+  if (ek !== this.lastEv) (d.evs || []).forEach(function (e) {
+    if (e.k === "say" && lp && lp.caller === t && e.seat % 2 !== t) { var no = /^no quiero/i.test(e.t), si = /^quiero/i.test(e.t);
+      if (no || si) { var k = lp.type === "truco" ? "truco" : "env"; self.rv[k + "Call"]++; if (no) self.rv[k + "Fold"]++; } }
+    if (e.k === "hand") self.onHand(e);
+  });
+  if (d.pend && d.pend.type === "truco" && d.pend.caller !== t) this.rivCalled = true;
+  if (d.hid !== this.lastHid && this.prevTricks && this.rivCalled) {          // terminó una mano en la que el rival cantó truco: ¿qué cartas mostró?
+    var best = -1; this.prevTricks.forEach(function (tr) { tr.cards.forEach(function (x) { if (x.s % 2 !== t) best = Math.max(best, rank(x.c)); }); });
+    if (best >= 0) { this.rv.rCalls++; if (best < 9) this.rv.rBluffs++; }
+  }
+  if (d.hid !== this.lastHid) this.rivCalled = false;
+  this.prevTricks = d.tricks; this.lastEv = ek; this.lastPend = d.pend ? { type: d.pend.type, caller: d.pend.caller } : null; this.lastHid = d.hid;
+};
+Bot.prototype.onHand = function (e) {
+  if (e.w === this.team) { if (this.bluffUsed) this.say("winBluff", Math.random() < 0.5); else if (e.pts >= 2) this.say("win"); }
+  else if (e.pts >= 2) this.say("lose");
+  this.bluffUsed = false;
+};
+Bot.prototype.rivBluffRate = function () { return (this.rv.rBluffs + 0.5) / (this.rv.rCalls + 2); };
 Bot.prototype.foldRate = function (k) { var c = this.rv[k + "Call"], f = this.rv[k + "Fold"]; return (f + 1) / (c + 3); };   // arranca en 1/3 y se va ajustando
 Bot.prototype.winProb = function (d) {
   var t = this.team, mine = 0, his = 0, i;
@@ -291,46 +325,59 @@ Bot.prototype.pickCard = function (d) {
 };
 Bot.prototype.recv = function (d) {
   if (!d || d.k !== "s" || d.phase !== "play" || d.paused || d.over) return;
-  if (this.cfg.read) this.learn(d);
+  this.learn(d);
+  if (!this.greeted) { this.greeted = true; if (this.api.say && Math.random() < 0.7) { var self0 = this; this.lastSay = Date.now(); setTimeout(function () { self0.api.say(self0.T.hola); }, 900 + this.me * 700); } }
   if (d.hid !== this.hid) { this.hid = d.hid; this.orig = d.hand.slice();
     var fr = this.cfg.read ? this.foldRate("truco") : 0.33, adj = 1 + this.cfg.read * (fr - 0.33) * 2.4;   // si el rival se achica, miente más; si acepta todo, casi nunca
-    this.bluff = Math.random() < Math.max(0.02, Math.min(0.45, this.cfg.bluff * this.pers.miente * adj)); this.trap = false; }
-  var av = d.av, p = d.pend, me = this.me, n = this.n, t = this.team, self = this;
+    this.bluff = Math.random() < Math.max(0.03, Math.min(0.6, this.cfg.bluff * this.pers.miente * adj)); this.trap = false; this.bluffUsed = false; }
+  var av = d.av, p = d.pend, me = this.me, n = this.n, t = this.team, self = this, T = this.T;
   var mustAnswer = p && p.caller !== t && (p.seat + 1) % n === me;  // contesta el de la derecha del que cantó
   var myTurn = !p && d.turn === me && av.play;
   if (!mustAnswer && !myTurn) return;
   var key = JSON.stringify([d.hid, d.res, d.cur.length, p, d.lvl, d.hand.length, d.hold, av, d.score]); if (key === this.key) return; this.key = key;
   var api = this.api, env = envido(this.orig) + (this.cfg.env ? Math.round((Math.random() - 0.5) * 2 * this.cfg.env) : 0), P = Math.max(0, Math.min(1, this.winProb(d) + (Math.random() - 0.5) * 2 * this.cfg.noise)), R = Math.random();
-  var my = d.score[t], op = d.score[1 - t], target = d.target;
-  function A(a, ms) { api.act({ k: "a", a: a }, ms); }
+  var my = d.score[t], op = d.score[1 - t], target = d.target, rd = this.cfg.read;
+  // ¿el rival mostró debilidad en esta baza? (tiró una baja)
+  var rivLow = d.cur.some(function (x) { return x.s % 2 !== t && rank(x.c) <= 4; }), rivHigh = d.cur.some(function (x) { return x.s % 2 !== t && rank(x.c) >= 11; });
+  var self2 = this; function A(a, ms) { var k = a.k; if (k === "truco") self2.say(d.lvl <= 1 && !(p && p.type === "truco") ? "truco" : (p && p.lvl === 3) || d.lvl === 3 ? "vale4" : "retruco"); else if (k === "envido") self2.say(a.t === "falta" ? "falta" : a.t === "real" ? "real" : "envido"); else if (k === "quiero") self2.say("quiero"); else if (k === "noquiero") self2.say("noquiero"); else if (k === "mazo") self2.say("mazo"); api.act({ k: "a", a: a }, ms); }
   function has(x) { return av.env.indexOf(x) > -1; }
   if (mustAnswer && p.type === "envido") {
     var last = p.chain[p.chain.length - 1], stake = p.chain.length;
-    if (last === "falta") { A({ k: env >= 31 || (env >= 28 && op >= target - 5) || target - op <= 2 ? "quiero" : "noquiero" }); return; }
+    if (last === "falta") { A({ k: env >= 31 || (env >= 28 && op >= target - 5) || target - op <= 2 || (env >= 26 && R < T.callBluff * 0.6) ? "quiero" : "noquiero" }); return; }
     if (env >= 31 && R < 0.6 && (has("real") || has("falta"))) { A({ k: "envido", t: has("real") ? "real" : "falta" }); return; }
-    if (env >= 29 && stake === 1 && has("envido") && R < 0.35) { A({ k: "envido", t: "envido" }); return; }
-    var th = (this.cfg.envTh || 26) + stake + (d.mano % 2 === t ? -1 : 0); A({ k: env >= th || (env >= th - 3 && R < 0.35) ? "quiero" : "noquiero" }); return;
+    if (env >= 29 && stake === 1 && has("envido") && R < 0.35 * T.raise) { A({ k: "envido", t: "envido" }); return; }
+    if (env <= 23 && stake === 1 && has("real") && R < T.envLie * 0.5) { this.bluffUsed = true; A({ k: "envido", t: "real" }); return; }   // sube el envido mintiendo
+    var efr2 = rd ? this.foldRate("env") : 0.33, th = (this.cfg.envTh || 26) + stake + (d.mano % 2 === t ? -1 : 0);
+    A({ k: env >= th || (env >= th - 3 && R < 0.35 + T.callBluff * 0.5) ? "quiero" : "noquiero" }); return;
   }
   if (mustAnswer && p.type === "truco") {
     if (av.env.length && env >= 27) { A({ k: "envido", t: env >= 31 && has("real") ? "real" : "envido" }); return; }   // el envido va primero
-    if (av.truco && (P > 0.78 || this.trap && P > 0.6 || (this.bluff && R < 0.25))) { A({ k: "truco" }); return; }
-    A({ k: P > (this.cfg.qt || 0.45) + 0.05 * (p.lvl - 2) || (this.bluff && P > 0.25) ? "quiero" : "noquiero" }); return;
+    if (av.env.length && env <= 21 && R < T.envLie * 0.4) { this.bluffUsed = true; A({ k: "envido", t: "envido" }); return; }
+    var callB = T.callBluff + rd * (this.rivBluffRate() - 0.25) * 0.8;                 // si viene mintiendo seguido, se la aguanta
+    var raiseAt = 0.78 - (T.raise - 1) * 0.25;
+    if (av.truco && (P > raiseAt || this.trap && P > 0.6 || (this.bluff && R < 0.22 * T.raise) || (P > 0.42 && R < 0.12 * (T.raise - 0.6)))) { if (P < 0.5) this.bluffUsed = true; A({ k: "truco" }); return; }
+    var qt = (this.cfg.qt || 0.45) + 0.05 * (p.lvl - 2);
+    var yes = P > qt || (this.bluff && P > 0.25) || (P > 0.2 && R < callB);
+    if (yes && P <= qt && api.say && R < 0.4) this.say("pillado");
+    A({ k: yes ? "quiero" : "noquiero" }); return;
   }
   // mi turno
   if (av.env.length) {
-    if (env >= 31 && R < 0.4 && has("real")) { A({ k: "envido", t: "real" }); return; }
-    var efr = this.cfg.read ? this.foldRate("env") : 0.33;
+    if (env >= 31 && R < 0.4 * T.raise && has("real")) { A({ k: "envido", t: "real" }); return; }
+    var efr = rd ? this.foldRate("env") : 0.33, nearEnd = target - op <= 6 && target - my > 6;
     if (env >= 33 && this.pers.calla > 0.2 && R < 0.35) { /* se calla el envido alto para que el rival cante y subirle */ }
-    else if (env >= 28 || (env >= 25 && R < 0.3 * this.pers.envido) || (env < 22 && R < (this.bluff ? 0.3 : 0) + this.cfg.read * Math.max(0, efr - 0.4) * 0.6)) { A({ k: "envido", t: "envido" }); return; }
+    else if (env >= 28 || (env >= 25 && R < 0.3 * this.pers.envido)) { A({ k: "envido", t: "envido" }); return; }
+    else if (env < 22 && R < T.envLie * (this.bluff ? 1.4 : 0.7) + rd * Math.max(0, efr - 0.4) * 0.6) { this.bluffUsed = true; A({ k: "envido", t: nearEnd && has("falta") && R < 0.3 ? "falta" : "envido" }); return; }   // envido mentido
   }
   if (av.truco && d.lvl < 4) {
-    var tw = this.cfg.tw || 0, want = (av.truco === 2 ? 0.66 : av.truco === 3 ? 0.78 : 0.88) + tw;
-    var tfr = this.cfg.read ? this.foldRate("truco") : 0.33;
+    var tw = this.cfg.tw || 0, want = (av.truco === 2 ? 0.66 : av.truco === 3 ? 0.78 : 0.88) + tw - (T.raise - 1) * 0.12;
+    var tfr = rd ? this.foldRate("truco") : 0.33, lie = 0.18 * this.pers.miente + rd * Math.max(0, tfr - 0.33) + (rivLow ? 0.15 : 0) - (rivHigh ? 0.15 : 0);
     if (P >= 0.9 && d.res.length === 0 && av.truco === 2 && R < this.pers.calla) this.trap = true;   // con mano bárbara se la guarda: espera que el rival cante para retrucar
     if (this.trap && d.res.length === 0 && P >= 0.6) { /* callado */ }
-    else if (P >= want && R < 0.75 || (this.bluff && d.res.length >= 1 && R < 0.2 + this.cfg.read * Math.max(0, tfr - 0.33))) { A({ k: "truco" }); return; }
+    else if (P >= want && R < 0.75) { A({ k: "truco" }); return; }
+    else if (this.bluff && (d.res.length >= 1 || rivLow) && R < lie) { this.bluffUsed = true; A({ k: "truco" }); return; }   // farol: canta sin tener
   }
-  if (d.lvl >= 3 && P < 0.08 && d.cur.length === 0) { A({ k: "mazo" }); return; }
+  if (d.lvl >= 3 && P < 0.08 * T.mazo && d.cur.length === 0) { A({ k: "mazo" }); return; }
   var card = Math.random() < this.cfg.rndCard ? d.hand[Math.floor(Math.random() * d.hand.length)] : this.pickCard(d);
   A({ k: "play", c: card }, 700 + Math.random() * 700);
 };

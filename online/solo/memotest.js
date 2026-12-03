@@ -11,7 +11,7 @@ function Solo(root, api) {
   top.appendChild(this.sz); top.appendChild(this.dk); top.appendChild(this.mv); top.appendChild(this.tm); top.appendChild(nb);
   this.g = el("div", "mt-grid"); this.msg = el("div", "so-msg"); this.msg.setAttribute("aria-live", "polite");
   w.appendChild(top); w.appendChild(this.g); w.appendChild(this.msg); root.appendChild(w);
-  this.iv = setInterval(function () { if (self.t0 && !self.done) self.tm.innerHTML = "<small>Tiempo</small><b>" + Math.floor((Date.now() - self.t0) / 1000) + "</b>"; }, 300);
+  this.iv = setInterval(function () { if (self.t0 && !self.done) self.tm.innerHTML = "<small>Tiempo</small><b>" + Math.floor(((self.pz || Date.now()) - self.t0) / 1000) + "</b>"; }, 300);
   this.reset();
 }
 Solo.prototype.reset = function () {
@@ -43,6 +43,8 @@ Solo.prototype.flip = function (i) {
   else { this.lock = true; setTimeout(function () { [a, b].forEach(function (k) { self.cards[k].classList.remove("up"); self.cards[k].setAttribute("aria-label", "Carta tapada " + (k + 1)); }); self.up = []; self.lock = false; }, 850); }
 };
 Solo.prototype.hud = function () { this.mv.innerHTML = "<small>Intentos</small><b>" + this.moves + "</b>"; };
+Solo.prototype.pause = function () { this.pz = Date.now(); };
+Solo.prototype.resume = function () { if (this.pz && this.t0 && !this.done) this.t0 += Date.now() - this.pz; this.pz = 0; };
 Solo.prototype.destroy = function () { clearInterval(this.iv); };
 window.OnlineGames.register("memotest", { Solo: Solo });
 })();

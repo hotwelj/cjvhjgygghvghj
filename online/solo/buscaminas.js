@@ -40,6 +40,7 @@ Solo.prototype.place = function (safe) {                       // la primera cas
 };
 Solo.prototype.toggleFlag = function (i) { if (this.done || this.open[i]) return; this.flag[i] = !this.flag[i]; this.api.sfx("click"); this.paint(); };
 Solo.prototype.reveal = function (i) {
+  this.lastI = i;
   if (this.done || this.flag[i]) return; var self = this;
   if (!this.started) this.place(i);
   if (this.open[i]) {                                           // "chording": abrir vecinos si las banderas coinciden
@@ -58,19 +59,21 @@ Solo.prototype.flood = function (i) {
     if (this.mine[k]) { this.done = "lose"; this.boom = k; this.msg.textContent = "¡Boom! Pisaste una mina. Probá de nuevo."; this.api.sfx("lose"); return; }
     this.open[k] = true; this.opened++; if (!this.count(k)) this.nb(k).forEach(function (j) { if (!self.open[j]) st.push(j); }); }
 };
-Solo.prototype.tick = function () { if (this.started && !this.done) this.tm.innerHTML = "<small>Tiempo</small><b>" + Math.floor((Date.now() - this.started) / 1000) + "</b>"; };
+Solo.prototype.tick = function () { if (this.started && !this.done) this.tm.innerHTML = "<small>Tiempo</small><b>" + Math.floor(((this.pz || Date.now()) - this.started) / 1000) + "</b>"; };
 Solo.prototype.paint = function () {
   var self = this, fl = this.flag.filter(Boolean).length;
   this.st.innerHTML = "<small>Minas</small><b>" + (this.M - fl) + "</b>"; if (!this.started) this.tm.innerHTML = "<small>Tiempo</small><b>0</b>";
   this.cells.forEach(function (b, i) {
-    var cls = "bm-c", txt = "";
-    if (self.open[i]) { var n = self.count(i); cls += " o n" + n; txt = n || ""; }
+    var was = b.classList.contains("o"); if (self.lastI == null) self.lastI = 0; var cls = "bm-c" + (((i % self.C) + Math.floor(i / self.C)) % 2 ? " alt" : ""), txt = "";
+    if (self.open[i]) { var n = self.count(i); cls += " o n" + n + (was ? "" : " pop"); txt = n || ""; if (!was) b.style.animationDelay = Math.min(300, (Math.abs(i % self.C - (self.lastI % self.C)) + Math.abs(Math.floor(i / self.C) - Math.floor(self.lastI / self.C))) * 18) + "ms"; }
     else if (self.done === "lose" && self.mine[i]) { cls += " mine" + (i === self.boom ? " boom" : ""); txt = "💣"; }
     else if (self.flag[i]) { cls += " f" + (self.done === "lose" && !self.mine[i] ? " bad" : ""); txt = "🚩"; }
     else if (self.done === "win" && self.mine[i]) { cls += " f"; txt = "🚩"; }
     b.className = cls; b.textContent = txt; b.disabled = !!self.done;
   });
 };
+Solo.prototype.pause = function () { this.pz = Date.now(); };
+Solo.prototype.resume = function () { if (this.pz && this.started && !this.done) this.started += Date.now() - this.pz; this.pz = 0; };
 Solo.prototype.destroy = function () { clearInterval(this.iv); };
 window.OnlineGames.register("buscaminas", { Solo: Solo });
 })();

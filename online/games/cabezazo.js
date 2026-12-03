@@ -20,7 +20,8 @@ function resetPositions(w, toward) {
     var base = p.team === 0 ? 250 : W - 250; p.x = base + slot * 90 * (p.team === 0 ? 1 : -1); p.y = GROUND; p.vx = p.vy = 0; p.kick = 0; p.hit = false;
   });
   // saque: la pelota cae en el medio, levemente hacia el equipo que recibió el gol
-  w.ball.x = W / 2; w.ball.y = 200; w.ball.vx = toward === 0 ? -40 : toward === 1 ? 40 : 0; w.ball.vy = 0;
+  w.kickX = toward === 0 ? W / 2 - 150 : toward === 1 ? W / 2 + 150 : W / 2;
+  w.ball.x = w.kickX; w.ball.y = 200; w.ball.vx = 0; w.ball.vy = 0;
 }
 function pushEv(w, type, a) { w.evId++; w.ev.push([w.evId, type, a == null ? -1 : a]); if (w.ev.length > 8) w.ev.shift(); }
 function collideCircle(w, b, cx, cy, r, pvx, pvy, e, pi) {
@@ -37,6 +38,21 @@ function collideRect(b, x0, y0, x1, y1, e) {      // pelota contra rectángulo (
   var d = Math.sqrt(d2) || 0.0001, nx = d2 ? dx / d : 0, ny = d2 ? dy / d : -1;
   b.x = cx + nx * BALL_R; b.y = cy + ny * BALL_R; var vn = b.vx * nx + b.vy * ny; if (vn < 0) { b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny; }
   return true;
+}
+/* Patada según el contacto: dónde le pega el pie a la pelota decide hacia dónde sale.
+   Abajo de la pelota (picando alta) → se va arriba; al medio → rasante; desde arriba (en el aire) → picada.
+   La fuerza sale de qué tan justo la agarra, de la carrera y de cómo viene la pelota. */
+var KICK_R = 44;
+function kickVec(px, py, pvx, dir, bx, by, bvx, bvy) {
+  var fx = px + dir * 32, fy = py - 22, kx = bx - fx, ky = by - fy, d = Math.sqrt(kx * kx + ky * ky);
+  if (d >= KICK_R) return null;
+  var th = Math.atan2(-(ky - 6), Math.max(8, Math.abs(kx))) * 180 / Math.PI;       // ángulo del contacto (positivo = le pega por abajo)
+  var elev = Math.max(-22, Math.min(70, 16 + th * 0.78));
+  var edge = d / KICK_R, run = pvx * dir, inc = -(bvx * dir);                       // inc > 0: la pelota viene hacia mí
+  var pw = 720 * (1 - 0.38 * edge) + Math.max(-120, Math.min(220, run * 0.45)) + Math.max(0, Math.min(160, inc * 0.18));
+  if (elev > 50) pw *= 0.86;                                                        // muy de abajo: sale alta y sin tanta fuerza
+  pw = Math.max(360, Math.min(980, pw));
+  var e = elev * Math.PI / 180; return { vx: dir * pw * Math.cos(e), vy: -pw * Math.sin(e), elev: elev, pw: pw };
 }
 /* un paso de simulación. Devuelve el equipo que hizo gol, o -1 */
 function step(w) {
@@ -73,13 +89,17 @@ function step(w) {
   var off = Math.floor(Math.random() * ps.length);                  // orden rotativo: si dos patean a la vez, nadie tiene ventaja fija por su lugar
   for (j = 0; j < ps.length; j++) {
     i = (j + off) % ps.length; p = ps[i];
-    if (collideCircle(w, b, p.x, p.y - 58, HEAD_R, p.vx, p.vy, 0.55, i) && p.vy < -120) { b.vx += p.dir * 170; b.vy -= 60; pushEv(w, "head", i); }   // cabezazo
+    var hc = collideCircle(w, b, p.x, p.y - 58, HEAD_R, p.vx, p.vy, 0.55, i);
+    if (hc && p.vy < -120) {                                                           // cabezazo: de frente la manda adelante, de abajo la levanta
+      var hnx = (b.x - p.x) / (HEAD_R + BALL_R), hny = (b.y - (p.y - 58)) / (HEAD_R + BALL_R), front = Math.max(0, hnx * p.dir);
+      b.vx += p.dir * (90 + 200 * front) + p.vx * 0.15; b.vy += hny * 220 * (1 - front * 0.5) - 40; pushEv(w, "head", i);
+    }
     collideCircle(w, b, p.x + p.dir * 6, p.y - 16, FOOT_R, p.vx, p.vy, 0.4, i);
     if (p.kick > 0 && !p.hit) {                                                  // patada
-      var fx = p.x + p.dir * 32, fy = p.y - 22, kx = b.x - fx, ky = b.y - fy;
-      if (kx * kx + ky * ky < 44 * 44) {
-        p.hit = true; var high = b.y < p.y - 46;
-        b.vx = p.dir * (high ? 760 : 640) + p.vx * 0.4; b.vy = high ? -170 : -470; w.lastTouch = i; pushEv(w, "kick", i);
+      var kv = kickVec(p.x, p.y, p.vx, p.dir, b.x, b.y, b.vx, b.vy);
+      if (kv) {
+        p.hit = true; b.vx = kv.vx; b.vy = kv.vy; w.lastTouch = i; pushEv(w, kv.elev > 48 ? "kickup" : kv.pw > 820 ? "kickhard" : "kick", i);
+        w.lastKick = { e: Math.round(kv.elev), p: Math.round(kv.pw) };
       }
     }
   }
@@ -92,7 +112,7 @@ function step(w) {
   if (b.y > BAR_Y + BAR_H && b.x - BALL_R > W - GOAL_W + 4) return 0;
   return -1;
 }
-var core = { W: W, H: H, GROUND: GROUND, GOAL_W: GOAL_W, BAR_Y: BAR_Y, BALL_R: BALL_R, newWorld: newWorld, step: step, resetPositions: resetPositions };
+var core = { kickVec: kickVec, W: W, H: H, GROUND: GROUND, GOAL_W: GOAL_W, BAR_Y: BAR_Y, BALL_R: BALL_R, newWorld: newWorld, step: step, resetPositions: resetPositions };
 
 /* ═════════ Host ═════════ */
 var LIVE = null;                                   // estado vivo para que la vista del host dibuje sin demora
@@ -115,7 +135,7 @@ Host.prototype.tick = function () {
 };
 Host.prototype.fixed = function () {
   var w = this.w;
-  if (this.ph === "count") { this.phT -= DT; w.players.forEach(function (p) { p.inp = 0; }); step(w); w.ball.x = W / 2; w.ball.vx = 0; if (w.ball.y > 200) { w.ball.y = 200; w.ball.vy = 0; } if (this.phT <= 0) { this.ph = "play"; pushEv(w, "whistle"); this.pushFull(); } return; }
+  if (this.ph === "count") { this.phT -= DT; w.players.forEach(function (p) { p.inp = 0; }); step(w); w.ball.x = w.kickX == null ? W / 2 : w.kickX; w.ball.vx = 0; if (w.ball.y > 200) { w.ball.y = 200; w.ball.vy = 0; } if (this.phT <= 0) { this.ph = "play"; pushEv(w, "whistle"); this.pushFull(); } return; }
   if (this.ph === "goal") { this.phT -= DT; step(w); if (this.phT <= 0) { if (this.over) return; resetPositions(w, this.scorerTeam === 0 ? 1 : 0); this.ph = "count"; this.phT = 1.6; this.pushFull(); } return; }
   var g = step(w);
   if (!this.goldenOn) this.left = Math.max(0, this.left - DT);
@@ -261,17 +281,19 @@ Bot.prototype.recv = function (d) {
       }
     }
   }
-  // patada: si la pelota va a pasar por el pie en la ventana de la patada
+  // patada: si la pelota va a pasar por el pie en la ventana de la patada, calcula con la misma física adónde saldría y decide
   if (!(t < this.kcoolT) && !behind) {
     for (var tk = 0; tk <= 0.2; tk += 0.033) {
       var qk = tk === 0 ? { x: b[0], y: b[1] } : path[Math.min(path.length - 1, Math.round(tk / DT) - 1)]; if (!qk) break;
-      var fx = me[0] + mvx * tk + dir * 32, fy = me[1] - 22, kx = qk.x - fx, ky = qk.y - fy;
-      if (kx * kx + ky * ky < 42 * 42) {
-        var isLob = qk.y >= me[1] - 46;                                          // pelota baja = globo, a media altura = remate
-        var want = kickOk && (lob === null || lob === isLob || danger);
-        if (want && Math.random() < c.kick) { this.kc++; this.kcoolT = t + 170; }
-        break;
-      }
+      var bvx2 = tk === 0 ? vx : (qk.x - (path[Math.max(0, Math.round(tk / DT) - 2)] || qk).x) / DT, bvy2 = tk === 0 ? vy : (qk.y - (path[Math.max(0, Math.round(tk / DT) - 2)] || qk).y) / DT;
+      var kv = kickVec(me[0] + mvx * tk, me[1], mvx, dir, qk.x, qk.y, bvx2, bvy2);
+      if (!kv) continue;
+      var out = predictBall(qk.x, qk.y, kv.vx, kv.vy, 1.4), val = 0, gl = false, own = false;
+      for (var o = 0; o < out.length; o++) { var q2 = out[o]; if (q2.y > BAR_Y + BAR_H + 4) { if ((q2.x - rivGoal) * dir > -36) { gl = true; break; } if ((q2.x - ownGoal) * dir < 36) { own = true; break; } } }
+      var endx = out[out.length - 1].x; val = gl ? 1 : own ? -1 : Math.max(-0.6, Math.min(0.8, ((endx - b[0]) * dir) / 700));
+      var want = kickOk && (danger ? val > -0.3 : gl || (lob === true ? kv.elev > 30 && val > 0.1 : val > (plan === "conducir" && !press ? 0.45 : 0.08)));
+      if (want && Math.random() < c.kick) { this.kc++; this.kcoolT = t + 170; this.log.k = (this.log.k || 0) + 1; if (gl) this.log.kg = (this.log.kg || 0) + 1; }
+      break;
     }
   }
   if (behind && Math.abs(b[0] - me[0]) < 50 && me[1] - b[1] < 60 && !(t < this.coolT) && Math.random() < 0.3) { this.jc++; this.coolT = t + 330; }   // saltar por encima
@@ -295,7 +317,7 @@ function View(root, api) {
   this.msg = el("div", "cz-msg on-hidden"); stage.appendChild(this.msg);
   var fs = el("button", "cz-fs", "⛶"); fs.type = "button"; fs.title = "Pantalla completa"; fs.setAttribute("aria-label", "Pantalla completa");
   fs.onclick = function () { var t = stage; if (document.fullscreenElement) document.exitFullscreen(); else if (t.requestFullscreen) t.requestFullscreen().then(function () { try { screen.orientation.lock("landscape"); } catch (e) {} }).catch(function () {}); };
-  stage.appendChild(fs);
+  stage.appendChild(fs); stage.appendChild(el("div", "on-rotate", "📱↻ Girá el celu para jugar mejor"));
   // controles táctiles
   var pad = el("div", "cz-pad"); this.pad = pad;
   var mk = function (cls, label, bit, aria) { var b = el("button", "cz-b " + cls, label); b.type = "button"; b.setAttribute("aria-label", aria);
@@ -324,6 +346,7 @@ function View(root, api) {
   var loop = function () { if (self.dead) return; self.draw(); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
 }
 View.prototype.setBit = function (bit, on) { if (bit === 4 && on && !(this.bits & 4)) this.jc = (this.jc + 1) % 1000; var nb = on ? (this.bits | bit) : (this.bits & ~bit); if (nb !== this.bits) { this.bits = nb; this.sendInput(); } };
+View.prototype.pause = function () { this.bits = 0; this.sendInput(); [].forEach.call(this.stage.querySelectorAll(".cz-b.on"), function (b) { b.classList.remove("on"); }); };
 View.prototype.kickPress = function () { this.kc = (this.kc + 1) % 1000; this.sendInput(); };
 View.prototype.sendInput = function () { if (this.my < 0) return; this.api.act({ k: "i", b: this.bits, kc: this.kc, jc: this.jc }, true); };
 View.prototype.recv = function (d) {
@@ -339,7 +362,7 @@ View.prototype.events = function (d, prev) {
   (d.ev || []).forEach(function (e) {
     if (e[0] <= self.evSeen) return; self.evSeen = e[0];
     if (!prev) return;                                               // no repetir sonidos viejos al entrar
-    if (e[1] === "kick") api.sfx("hit"); else if (e[1] === "head") api.sfx("place"); else if (e[1] === "bounce") api.sfx("tick"); else if (e[1] === "whistle") api.sfx("bell");
+    if (e[1] === "kick" || e[1] === "kickhard") api.sfx("hit"); else if (e[1] === "kickup") api.sfx("miss"); else if (e[1] === "head") api.sfx("place"); else if (e[1] === "bounce") api.sfx("tick"); else if (e[1] === "whistle") api.sfx("bell");
     else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; if (!rm) for (var i = 0; i < 70; i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
   });
   var m = this.msg, show = function (big, small) { m.innerHTML = ""; m.appendChild(api.el("b", null, big)); if (small) m.appendChild(api.el("span", null, small)); m.classList.remove("on-hidden"); };

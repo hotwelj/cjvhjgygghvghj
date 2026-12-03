@@ -33,7 +33,7 @@ function Solo(rootEl, api) {
   this.key = function (e) { if (e.target.tagName === "INPUT") return; if (/^[1-9]$/.test(e.key)) { self.put(+e.key); e.preventDefault(); } else if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") { self.put(0); e.preventDefault(); }
     else { var m = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -9, ArrowDown: 9 }[e.key]; if (m && self.sel >= 0) { var n = self.sel + m; if (n >= 0 && n < 81 && !(Math.abs(m) === 1 && Math.floor(n / 9) !== Math.floor(self.sel / 9))) { self.sel = n; self.paint(); } e.preventDefault(); } } };
   document.addEventListener("keydown", this.key);
-  this.iv = setInterval(function () { if (!self.done && self.t0) self.tm.innerHTML = "<small>Tiempo</small><b>" + fmt(Date.now() - self.t0) + "</b>"; }, 500);
+  this.iv = setInterval(function () { if (!self.done && self.t0) self.tm.innerHTML = "<small>Tiempo</small><b>" + fmt((self.pz || Date.now()) - self.t0) + "</b>"; }, 500);
   this.reset();
 }
 function fmt(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
@@ -58,6 +58,8 @@ Solo.prototype.paint = function () {
     b.setAttribute("aria-label", "Fila " + (r + 1) + ", columna " + (c + 1) + ": " + (v || "vacía") + (self.puz[i] ? " (fija)" : ""));
   });
 };
+Solo.prototype.pause = function () { this.pz = Date.now(); };
+Solo.prototype.resume = function () { if (this.pz && this.t0 && !this.done) this.t0 += Date.now() - this.pz; this.pz = 0; };
 Solo.prototype.destroy = function () { clearInterval(this.iv); document.removeEventListener("keydown", this.key); };
 window.OnlineGames.register("sudoku", { Solo: Solo });
 })(typeof window !== "undefined" ? window : globalThis);

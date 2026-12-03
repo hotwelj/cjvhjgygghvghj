@@ -9,7 +9,7 @@
 <meta name="referrer" content="same-origin">
 <link rel="stylesheet" href="style.css?v=20261203">
 <link rel="icon" href="https://i.imgur.com/b2VC5I9.png" type="image/png">
-<link rel="stylesheet" href="online/online.css?v=12">
+<link rel="stylesheet" href="online/online.css?v=13">
 </head>
 <body class="on-body">
 <div class="header">
@@ -108,12 +108,15 @@
       <span id="bar-title" class="t"></span><span id="bar-code" class="c"></span>
       <span id="bar-players" style="font-size:12px;color:var(--text-muted);font-weight:700"></span>
       <span class="sp"></span>
+      <button id="bar-pause" type="button" class="on-hidden" aria-label="Pausar el juego (P)">⏸ Pausa</button>
       <button id="bar-howto" type="button">Reglas</button>
       <button id="bar-mute" type="button" aria-label="Silenciar">🔊</button>
       <button id="bar-leave" type="button">Salir</button>
     </div>
     <div class="on-gamegrid">
-      <div id="on-gameroot"></div>
+      <div class="on-rootwrap"><div id="on-gameroot"></div>
+        <div id="pause-ov" class="on-pause on-hidden" role="dialog" aria-modal="true" aria-labelledby="pause-t"><div class="on-pause-b"><span class="on-pause-ic" aria-hidden="true">⏸</span><h3 id="pause-t">Juego en pausa</h3><p>Todo quedó congelado: el reloj, las compus y la pelota.</p><div class="row"><button id="pause-go" class="on-btn green" type="button">▶ Seguir jugando</button><button id="pause-how" class="on-btn ghost" type="button">Cómo se juega</button><button id="pause-exit" class="on-btn ghost" type="button">Salir</button></div><small>Tecla P o Esc para pausar y seguir</small></div></div>
+      </div>
       <aside id="g-chat" class="on-panel on-gchat" aria-label="Chat de la partida">
         <button id="gchat-toggle" class="on-gchat-h" type="button" aria-expanded="true" aria-controls="gchat-body"><span>Chat de la partida</span><span id="gchat-badge" class="on-badge2 on-hidden">0</span><span class="ar" aria-hidden="true">▾</span></button>
         <div id="gchat-body" class="on-gchat-b">
@@ -133,9 +136,9 @@
   <button id="quick-fab" class="fab" type="button" aria-label="Frases rápidas" aria-expanded="false" aria-haspopup="true">💬</button>
 </div>
 
-<script src="online/net.js?v=12"></script>
-<script src="online/catalog.js?v=12"></script>
-<script src="online/cartas.js?v=12"></script>
-<script src="online/app.js?v=12"></script>
+<script src="online/net.js?v=13"></script>
+<script src="online/catalog.js?v=13"></script>
+<script src="online/cartas.js?v=13"></script>
+<script src="online/app.js?v=13"></script>
 </body>
 </html>

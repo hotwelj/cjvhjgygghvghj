@@ -16,7 +16,7 @@ function Solo(root, api) {
   this.board = el("div", "sol-board"); this.msg = el("div", "so-msg"); this.msg.setAttribute("aria-live", "polite");
   w.appendChild(top); w.appendChild(this.board); w.appendChild(this.msg); w.appendChild(el("p", "so-help", "Armá las 4 pilas de arriba del As al Rey, por palo. Abajo se baja alternando color. Tocá una carta y después dónde va; doble toque la manda arriba si se puede."));
   root.appendChild(w);
-  this.iv = setInterval(function () { if (self.t0 && !self.done) self.tm.innerHTML = "<small>Tiempo</small><b>" + fmt(Date.now() - self.t0) + "</b>"; }, 500);
+  this.iv = setInterval(function () { if (self.t0 && !self.done) self.tm.innerHTML = "<small>Tiempo</small><b>" + fmt((self.pz || Date.now()) - self.t0) + "</b>"; }, 500);
   this.reset();
 }
 function fmt(ms) { var s = Math.floor(ms / 1000); return Math.floor(s / 60) + ":" + ("0" + s % 60).slice(-2); }
@@ -96,6 +96,8 @@ Solo.prototype.paint = function () {
     col.style.setProperty("--n", p.length); b.appendChild(col);
   });
 };
+Solo.prototype.pause = function () { this.pz = Date.now(); };
+Solo.prototype.resume = function () { if (this.pz && this.t0 && !this.done) this.t0 += Date.now() - this.pz; this.pz = 0; };
 Solo.prototype.destroy = function () { clearInterval(this.iv); };
 window.OnlineGames.register("solitario", { Solo: Solo });
 })();

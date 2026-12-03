@@ -27,27 +27,54 @@ Solo.prototype.turn = function (k) { var last = this.q.length ? this.q[this.q.le
 Solo.prototype.toggle = function () {
   var self = this; if (this.dead) { this.reset(); }
   this.run = !this.run; this.pb.textContent = this.run ? "Pausa" : "Seguir"; clearTimeout(this.t);
-  if (this.run) { var loop = function () { if (!self.run) return; self.step(); if (self.run) self.t = setTimeout(loop, self.speed); }; this.t = setTimeout(loop, this.speed); this.cv.focus(); }
+  if (this.run) { var loop = function () { if (!self.run) return; self.step(); if (self.run) self.t = setTimeout(loop, self.speed); }; this.t = setTimeout(loop, this.speed); this.cv.focus(); this.stepT = performance.now(); this.anim(); }
 };
 Solo.prototype.step = function () {
+  this.prevS = this.s.map(function (p) { return p.slice(); }); this.stepT = performance.now();
   if (this.q.length) this.dir = this.q.shift();
   var h = this.s[0], n = [h[0] + D[this.dir][0], h[1] + D[this.dir][1]], self = this;
   var eat = n[0] === this.f[0] && n[1] === this.f[1];
   var body = eat ? this.s : this.s.slice(0, -1);
   if (n[0] < 0 || n[1] < 0 || n[0] >= N || n[1] >= N || body.some(function (p) { return p[0] === n[0] && p[1] === n[1]; })) {
     this.dead = true; this.run = false; this.pb.textContent = "Otra vez"; this.msg.textContent = "¡Chocaste! " + this.score + " puntos."; this.api.sfx("lose"); this.hud(); this.paint(); return; }
-  this.s.unshift(n); if (eat) { this.score += 10; this.speed = Math.max(60, this.speed - 4); this.food(); this.api.sfx("place"); } else this.s.pop();
+  this.s.unshift(n); if (eat) { if (!this.api.rm) for (var k = 0; k < 14; k++) this.sparks = (this.sparks || []).concat([{ x: n[0] * 480 / N + 12, y: n[1] * 480 / N + 12, vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5, l: 1, c: k % 2 ? "#fde047" : "#ef4444" }]); this.score += 10; this.speed = Math.max(60, this.speed - 4); this.food(); this.api.sfx("place"); } else this.s.pop();
   this.hud(); this.paint();
 };
 Solo.prototype.hud = function () { var b = this.api.best("snake", this.score); this.sc.innerHTML = "<small>Puntos</small><b>" + this.score + "</b>"; this.bs.innerHTML = "<small>Récord</small><b>" + b + "</b>"; };
-Solo.prototype.paint = function () {
-  var c = this.ctx, z = 480 / N, i;
-  for (i = 0; i < N * N; i++) { c.fillStyle = ((i % N) + Math.floor(i / N)) % 2 ? "#a3d96b" : "#9ad15f"; c.fillRect((i % N) * z, Math.floor(i / N) * z, z, z); }
-  c.fillStyle = "#dc2626"; c.beginPath(); c.arc(this.f[0] * z + z / 2, this.f[1] * z + z / 2 + 1, z * 0.38, 0, 7); c.fill(); c.fillStyle = "#15803d"; c.fillRect(this.f[0] * z + z / 2 - 1, this.f[1] * z + 2, 3, 6);
-  for (i = this.s.length - 1; i >= 0; i--) { var p = this.s[i], t = i / Math.max(1, this.s.length); c.fillStyle = i === 0 ? "#1e3a8a" : "hsl(222," + (70 - t * 20) + "%," + (42 + t * 18) + "%)"; var m = i === 0 ? 1 : 2; c.beginPath(); c.roundRect ? c.roundRect(p[0] * z + m, p[1] * z + m, z - 2 * m, z - 2 * m, 6) : c.rect(p[0] * z + m, p[1] * z + m, z - 2 * m, z - 2 * m); c.fill(); }
-  var h = this.s[0], d = D[this.dir]; c.fillStyle = "#fff"; var ex = h[0] * z + z / 2 + d[0] * 5, ey = h[1] * z + z / 2 + d[1] * 5;
-  c.beginPath(); c.arc(ex - d[1] * 5, ey - d[0] * 5, 3.2, 0, 7); c.arc(ex + d[1] * 5, ey + d[0] * 5, 3.2, 0, 7); c.fill();
+/* dibujo con movimiento suave: entre paso y paso la viborita se desliza (no salta de casilla en casilla) */
+Solo.prototype.paint = function () { this.draw(); };
+Solo.prototype.draw = function () {
+  var c = this.ctx, z = 480 / N, i, now = performance.now(), self = this;
+  var f = this.run && this.prevS ? Math.min(1, (now - this.stepT) / this.speed) : 1;
+  // pasto con cuadritos y algo de textura
+  for (i = 0; i < N * N; i++) { c.fillStyle = ((i % N) + Math.floor(i / N)) % 2 ? "#a3d96b" : "#94cd58"; c.fillRect((i % N) * z, Math.floor(i / N) * z, z, z); }
+  if (!this.tufts) { this.tufts = []; for (i = 0; i < 70; i++) this.tufts.push([Math.random() * 480, Math.random() * 480]); }
+  c.strokeStyle = "rgba(21,128,61,.35)"; c.lineWidth = 1.4; this.tufts.forEach(function (t) { c.beginPath(); c.moveTo(t[0], t[1]); c.lineTo(t[0] - 2, t[1] - 5); c.moveTo(t[0] + 2, t[1]); c.lineTo(t[0] + 3, t[1] - 5); c.stroke(); });
+  // manzana que late
+  var bob = this.api.rm ? 0 : Math.sin(now / 260) * 1.5, ax = this.f[0] * z + z / 2, ay = this.f[1] * z + z / 2 + bob;
+  c.fillStyle = "rgba(0,0,0,.18)"; c.beginPath(); c.ellipse(ax + 1, this.f[1] * z + z - 3, z * 0.3, 3, 0, 0, 7); c.fill();
+  var ag = c.createRadialGradient(ax - 3, ay - 4, 1, ax, ay, z * 0.42); ag.addColorStop(0, "#fca5a5"); ag.addColorStop(0.5, "#ef4444"); ag.addColorStop(1, "#991b1b");
+  c.fillStyle = ag; c.beginPath(); c.arc(ax - 3, ay + 1, z * 0.3, 0, 7); c.arc(ax + 3, ay + 1, z * 0.3, 0, 7); c.fill();
+  c.strokeStyle = "#78350f"; c.lineWidth = 2; c.beginPath(); c.moveTo(ax, ay - z * 0.22); c.lineTo(ax + 1, ay - z * 0.42); c.stroke();
+  c.fillStyle = "#16a34a"; c.beginPath(); c.ellipse(ax + 5, ay - z * 0.38, 5, 2.6, -0.5, 0, 7); c.fill();
+  // cuerpo: posiciones interpoladas entre el paso anterior y el actual
+  var pts = this.s.map(function (p, k) { var q = self.prevS && self.prevS[k] ? self.prevS[k] : (self.prevS ? self.prevS[self.prevS.length - 1] : p); if (Math.abs(q[0] - p[0]) > 1 || Math.abs(q[1] - p[1]) > 1) q = p; return [(q[0] + (p[0] - q[0]) * f) * z + z / 2, (q[1] + (p[1] - q[1]) * f) * z + z / 2]; });
+  c.lineCap = "round"; c.lineJoin = "round";
+  c.strokeStyle = "rgba(0,0,0,.18)"; c.lineWidth = z * 0.78; c.beginPath(); pts.forEach(function (p, k) { if (k) c.lineTo(p[0] + 2, p[1] + 3); else c.moveTo(p[0] + 2, p[1] + 3); }); c.stroke();
+  for (i = pts.length - 1; i > 0; i--) { var t = i / Math.max(1, pts.length - 1); c.strokeStyle = "hsl(" + (222 - t * 30) + "," + (75 - t * 15) + "%," + (45 + t * 15) + "%)"; c.lineWidth = z * (0.78 - t * 0.22); c.beginPath(); c.moveTo(pts[i][0], pts[i][1]); c.lineTo(pts[i - 1][0], pts[i - 1][1]); c.stroke(); }
+  // manchitas del lomo
+  c.fillStyle = "rgba(255,255,255,.22)"; for (i = 2; i < pts.length; i += 2) { c.beginPath(); c.arc(pts[i][0], pts[i][1] - 2, z * 0.1, 0, 7); c.fill(); }
+  // cabeza con ojos que miran adonde va, y lengüita
+  var h = pts[0], d = D[this.dir]; c.fillStyle = "#1e3a8a"; c.beginPath(); c.arc(h[0], h[1], z * 0.44, 0, 7); c.fill();
+  if (this.run && !this.api.rm && Math.floor(now / 320) % 3 === 0) { c.strokeStyle = "#ef4444"; c.lineWidth = 2; c.beginPath(); c.moveTo(h[0] + d[0] * z * 0.4, h[1] + d[1] * z * 0.4); c.lineTo(h[0] + d[0] * z * 0.7, h[1] + d[1] * z * 0.7); c.stroke(); }
+  var ex = h[0] + d[0] * 4, ey = h[1] + d[1] * 4;
+  [[-1], [1]].forEach(function (sd) { var px = ex - d[1] * 5.5 * sd[0], py = ey + d[0] * 5.5 * sd[0]; c.fillStyle = "#fff"; c.beginPath(); c.arc(px, py, 3.8, 0, 7); c.fill(); c.fillStyle = "#111827"; c.beginPath(); c.arc(px + d[0] * 1.4, py + d[1] * 1.4, 1.9, 0, 7); c.fill(); });
+  if (this.dead) { c.fillStyle = "#fde047"; c.font = "bold 16px Arial"; c.fillText("✦", h[0] - 14, h[1] - 12); c.fillText("✦", h[0] + 8, h[1] - 14); }
+  // chispitas al comer
+  this.sparks = (this.sparks || []).filter(function (q) { q.l -= 0.03; q.x += q.vx; q.y += q.vy; c.globalAlpha = Math.max(0, q.l); c.fillStyle = q.c; c.fillRect(q.x, q.y, 4, 4); c.globalAlpha = 1; return q.l > 0; });
 };
-Solo.prototype.destroy = function () { this.run = false; clearTimeout(this.t); document.removeEventListener("keydown", this.key); };
+Solo.prototype.anim = function () { var self = this; cancelAnimationFrame(this.raf); var go = function () { if (self.gone) return; self.draw(); if (self.run || (self.sparks && self.sparks.length)) self.raf = requestAnimationFrame(go); }; this.raf = requestAnimationFrame(go); };
+Solo.prototype.pause = function () { if (this.run) this.toggle(); };
+Solo.prototype.destroy = function () { this.gone = true; cancelAnimationFrame(this.raf); this.run = false; clearTimeout(this.t); document.removeEventListener("keydown", this.key); };
 window.OnlineGames.register("snake", { Solo: Solo });
 })();
