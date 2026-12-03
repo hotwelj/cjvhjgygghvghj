@@ -18,6 +18,9 @@ function bestMove(table, hand) {
   hand.forEach(function (c) { combos(table, c).forEach(function (p) {
     var cards = p.map(function (i) { return table[i]; }).concat([c]), sc = cards.length;
     if (p.length === table.length) sc += 100; cards.forEach(function (x) { if (x === "7o") sc += 40; if (num(x) === 7) sc += 12; if (suit(x) === "o") sc += 5; });
+    var rest = table.filter(function (x, i) { return p.indexOf(i) < 0; }), rs = rest.reduce(function (a, x) { return a + val(x); }, 0);
+    if (rest.length && rs >= 5 && rs <= 14) sc -= 9;                                  // no dejarle la escoba servida al rival
+    if (rest.some(function (x) { return num(x) === 7; })) sc -= 3;                     // ni un siete suelto
     if (sc > bs) { bs = sc; best = { card: c, pick: p }; }
   }); });
   return best;

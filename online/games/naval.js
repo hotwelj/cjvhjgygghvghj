@@ -65,12 +65,14 @@ Host.prototype.onMsg = function (from, d) {
   if (d.k === "fleet" && this.phase === "place") {
     var f = validFleet(d.ships); if (!f) { this.api.send(from, { k: "bad", why: "La flota no es válida" }); return; }
     this.fleet[seat] = f;
+    if (root.Aprende && !/^compu\d*$/.test(from)) { var cs = []; f.forEach(function (s) { cs = cs.concat(cellsOf(s)); }); root.Aprende.heat("naval_flota", cs, N * N); }   // dónde suele poner los barcos la gente
     if (this.fleet[0] && this.fleet[1]) { this.phase = "battle"; }
     this.push(); return;
   }
   if (d.k === "unready" && this.phase === "place") { this.fleet[seat] = null; this.push(); return; }
   if (d.k === "shot" && this.phase === "battle" && seat === this.turn) {
     var i = d.i, o = 1 - seat; if (!Number.isInteger(i) || i < 0 || i >= N * N || this.shots[o][i]) return;
+    if (root.Aprende && !/^compu\d*$/.test(from)) { this.hs = (this.hs || 0) + 1; if (this.hs <= 12) root.Aprende.heat("naval_tiro" + (this.hs === 1 ? "" : "_x"), [i], N * N); }   // por dónde arranca a tirar
     var k = this.shipAt(o, i), res = "agua";
     if (k < 0) { this.shots[o][i] = 1; }
     else {
@@ -92,9 +94,18 @@ Host.prototype.onRejoin = function (u) { if (this.paused === u) this.paused = nu
 
 /* ── Compu: flota al azar, después caza (paridad) y remata lo tocado ── */
 function Bot(api) { this.api = api; this.seat = api.seats.indexOf(api.me); this.key = ""; this.placed = false; this.dif = (api.opts || {}).dif || "normal"; }
+/* lo que aprendió de vos: dónde ponés los barcos y por dónde empezás a tirar */
+Bot.prototype.heatOf = function (g) { var A = root.Aprende, H = A && A.heatGet(g); if (!H || H.n < 2) return null; var mx = 0; H.v.forEach(function (x) { mx = Math.max(mx, x); }); return mx ? H.v.map(function (x) { return x / mx; }) : null; };
+Bot.prototype.fleet = function () {
+  var T = this.dif === "facil" ? null : this.heatOf("naval_tiro_x"), T1 = this.dif === "facil" ? null : this.heatOf("naval_tiro");
+  if (!T && !T1) return randomFleet();
+  var best = null, bs = 1e9, tries = this.dif === "dificil" ? 60 : 20;      // de varias flotas al azar, la que más esquiva tus primeros tiros
+  for (var k = 0; k < tries; k++) { var f = randomFleet(), sc = 0; f.forEach(function (s) { cellsOf(s).forEach(function (c) { sc += (T ? T[c] : 0) + (T1 ? T1[c] * 2 : 0); }); }); sc += Math.random() * 0.8; if (sc < bs) { bs = sc; best = f; } }
+  return best;
+};
 Bot.prototype.recv = function (d) {
   if (!d || d.k !== "s" || d.over || d.paused) return; var api = this.api;
-  if (d.phase === "place") { if (!d.mine.ships && !this.placed) { this.placed = true; api.act({ k: "fleet", ships: randomFleet().map(function (s) { return { r: s.r, c: s.c, v: s.v }; }) }, 900 + Math.random() * 900); } return; }
+  if (d.phase === "place") { if (!d.mine.ships && !this.placed) { this.placed = true; api.act({ k: "fleet", ships: this.fleet().map(function (s) { return { r: s.r, c: s.c, v: s.v }; }) }, 900 + Math.random() * 900); } return; }
   if (d.phase !== "battle" || d.turn !== this.seat) return;
   var key = (d.last ? d.last.n : 0) + ""; if (key === this.key) return; this.key = key;
   var sh = d.op.shots, i, r, c, blocked = {};
@@ -112,6 +123,7 @@ Bot.prototype.recv = function (d) {
       var cs = cellsOf({ r: r0, c: c0, l: f.l, v: v }); if (cs.length !== f.l) return;
       if (v ? r0 + f.l > N : c0 + f.l > N) return;
       if (cs.every(function (x) { return free(Math.floor(x / N), x % N); })) cs.forEach(function (x) { dens[x]++; }); }); });
+    var HF = this.heatOf("naval_flota"); if (HF) for (i = 0; i < N * N; i++) dens[i] *= 1 + 1.3 * HF[i];   // donde vos solés poner barcos, pesa más
     var mx = -1, opts = []; for (i = 0; i < N * N; i++) if (free(Math.floor(i / N), i % N)) { if (dens[i] > mx) { mx = dens[i]; opts = [i]; } else if (dens[i] === mx) opts.push(i); }
     if (opts.length) { api.act({ k: "shot", i: opts[Math.floor(Math.random() * opts.length)] }); return; }
   }
@@ -123,12 +135,81 @@ Bot.prototype.recv = function (d) {
       dirs.forEach(function (dd) { if (free(r + dd[0], c + dd[1])) cand.push((r + dd[0]) * N + c + dd[1]); });
     });
   }
-  if (!cand.length) { for (i = 0; i < N * N; i++) { r = Math.floor(i / N); c = i % N; if ((r + c) % 2 === 0 && free(r, c)) cand.push(i); } }
+  if (!cand.length) { for (i = 0; i < N * N; i++) { r = Math.floor(i / N); c = i % N; if ((r + c) % 2 === 0 && free(r, c)) cand.push(i); }
+    var HN = this.dif === "normal" && this.heatOf("naval_flota");          // normal: casi siempre arranca por tus zonas preferidas
+    if (HN && cand.length && Math.random() < 0.7) { cand.sort(function (a, b) { return HN[b] - HN[a]; }); cand = cand.slice(0, Math.max(3, Math.ceil(cand.length / 6))); } }
   if (!cand.length) { for (i = 0; i < N * N; i++) if (free(Math.floor(i / N), i % N)) cand.push(i); }
   if (!cand.length) for (i = 0; i < N * N; i++) if (!sh[i]) cand.push(i);
   if (cand.length) api.act({ k: "shot", i: cand[Math.floor(Math.random() * cand.length)] });
 };
 /* ── Vista ── */
+/* ── Arte: mar animado con olas, barcos dibujados con cubierta y torretas, fuego y humo en los tocados, salpicaduras en el agua ── */
+function Sea(g, opts) {
+  var self = this; this.g = g; this.o = opts || {}; this.ships = []; this.shots = []; this.fx = []; this.reveal = [];
+  this.cv = document.createElement("canvas"); this.cv.className = "nv-sea"; this.cv.setAttribute("aria-hidden", "true"); g.insertBefore(this.cv, g.firstChild); g.classList.add("art");
+  this.ctx = this.cv.getContext("2d"); this.rm = root.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var fit = function () { var r = g.getBoundingClientRect(), dpr = Math.min(2, root.devicePixelRatio || 1); if (!r.width) return; self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.height * dpr); self.w = r.width; self.h = r.height; self.dpr = dpr; };
+  this.ro = root.ResizeObserver ? new ResizeObserver(fit) : null; if (this.ro) this.ro.observe(g); fit();
+  var loop = function (t) { if (self.dead) return; if (!document.hidden && self.g.offsetParent) self.draw(t / 1000); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+}
+Sea.prototype.set = function (ships, shots, reveal) { this.ships = ships || []; this.shots = shots || []; this.reveal = reveal || []; };
+Sea.prototype.boom = function (i, kind) { if (!this.rm) this.fx.push({ i: i, k: kind, t0: performance.now() / 1000 }); };
+Sea.prototype.kill = function () { this.dead = true; cancelAnimationFrame(this.raf); if (this.ro) this.ro.disconnect(); };
+function rrp(x, y, w, h, r, c) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+Sea.prototype.draw = function (t) {
+  var c = this.ctx, W = this.w, H = this.h, cs = W / N, self = this; if (!c || !W) return; c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  // mar
+  var g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, "#0b4a7d"); g.addColorStop(0.55, "#0e6aa8"); g.addColorStop(1, "#0a3d68"); c.fillStyle = g; c.fillRect(0, 0, W, H);
+  var tt = this.rm ? 0 : t;
+  c.lineCap = "round";
+  for (var k = 0; k < 22; k++) { var y0 = (k + 0.5) * H / 22, ph = k * 1.7; c.strokeStyle = "rgba(255,255,255," + (0.05 + (k % 3) * 0.025) + ")"; c.lineWidth = 1.2; c.beginPath();
+    for (var x = -10; x <= W + 10; x += 8) { var y = y0 + Math.sin(x / 26 + tt * 1.3 + ph) * 2.2 + Math.sin(x / 9 - tt * 2 + ph) * 0.8; if (x === -10) c.moveTo(x, y); else c.lineTo(x, y); } c.stroke(); }
+  // brillos
+  for (k = 0; k < 14; k++) { var sx = ((k * 73.3 + tt * 9 * (k % 2 ? 1 : -1)) % W + W) % W, sy = (k * 41.7) % H, a = 0.12 + 0.12 * Math.sin(tt * 2 + k); c.fillStyle = "rgba(255,255,255," + a + ")"; c.fillRect(sx, sy, 6, 1.5); }
+  // grilla
+  c.strokeStyle = "rgba(255,255,255,.16)"; c.lineWidth = 1; c.beginPath(); for (k = 1; k < N; k++) { c.moveTo(k * cs, 0); c.lineTo(k * cs, H); c.moveTo(0, k * cs); c.lineTo(W, k * cs); } c.stroke();
+  // barcos (los propios o los que se revelan al final)
+  this.ships.concat(this.reveal.map(function (s) { return Object.assign({ ghost: true }, s); })).forEach(function (s) { self.ship(c, s, cs, tt); });
+  // disparos
+  this.shots.forEach(function (v, i) { if (!v) return; var x = (i % N + 0.5) * cs, y = (Math.floor(i / N) + 0.5) * cs;
+    if (v === 1) { c.strokeStyle = "rgba(255,255,255,.55)"; c.lineWidth = 1.2; var rp = (tt * 0.8 + i * 0.13) % 1; c.beginPath(); c.arc(x, y, cs * (0.18 + rp * 0.22), 0, 7); c.globalAlpha = 1 - rp; c.stroke(); c.globalAlpha = 1;
+      c.fillStyle = "#f8fafc"; c.beginPath(); c.arc(x, y, cs * 0.13, 0, 7); c.fill(); c.fillStyle = "rgba(0,0,0,.25)"; c.beginPath(); c.arc(x + cs * 0.03, y + cs * 0.04, cs * 0.06, 0, 7); c.fill(); }
+    else { self.fire(c, x, y, cs, tt, i, v === 3); } });
+  // efectos del último disparo
+  var now = performance.now() / 1000;
+  this.fx = this.fx.filter(function (f) { var e = now - f.t0, x = (f.i % N + 0.5) * cs, y = (Math.floor(f.i / N) + 0.5) * cs; if (e > 1.1) return false;
+    if (f.k === "miss") { for (var q = 0; q < 3; q++) { var ee = Math.max(0, e - q * 0.12); c.strokeStyle = "rgba(255,255,255," + Math.max(0, 1 - ee) + ")"; c.lineWidth = 2.5; c.beginPath(); c.arc(x, y, cs * (0.2 + ee * 1.1), 0, 7); c.stroke(); }
+      for (q = 0; q < 8; q++) { var a = q / 8 * 6.28, d = e * cs * 1.3; c.fillStyle = "rgba(255,255,255," + Math.max(0, 1 - e * 1.4) + ")"; c.beginPath(); c.arc(x + Math.cos(a) * d, y + Math.sin(a) * d - Math.sin(Math.min(1, e * 2) * Math.PI) * cs * 0.4, cs * 0.06, 0, 7); c.fill(); } }
+    else { var R = cs * (0.3 + e * 1.6), gr = c.createRadialGradient(x, y, 0, x, y, R); gr.addColorStop(0, "rgba(255,250,200," + (1 - e) + ")"); gr.addColorStop(0.35, "rgba(251,146,60," + (1 - e) + ")"); gr.addColorStop(1, "rgba(127,29,29,0)"); c.fillStyle = gr; c.beginPath(); c.arc(x, y, R, 0, 7); c.fill();
+      for (q = 0; q < 10; q++) { a = q / 10 * 6.28 + q; d = e * cs * (1.2 + (q % 3) * 0.4); c.fillStyle = "rgba(253,224,71," + Math.max(0, 1 - e * 1.2) + ")"; c.fillRect(x + Math.cos(a) * d, y + Math.sin(a) * d, 3, 3); } }
+    return true; });
+};
+Sea.prototype.ship = function (c, s, cs, t) {
+  var L = s.l * cs, Wd = cs * 0.62, cx = (s.c + (s.v ? 0.5 : s.l / 2)) * cs, cy = (s.r + (s.v ? s.l / 2 : 0.5)) * cs;
+  c.save(); c.translate(cx, cy); if (s.v) c.rotate(Math.PI / 2); if (s.dead) c.rotate(0.05);
+  c.globalAlpha = s.ghost ? 0.45 : 1;
+  // estela
+  if (!s.dead && !s.ghost) { c.strokeStyle = "rgba(255,255,255,.28)"; c.lineWidth = 2; for (var k = 0; k < 2; k++) { var o = ((t * 0.6 + k * 0.5) % 1); c.globalAlpha = (1 - o) * 0.8; c.beginPath(); c.moveTo(L / 2 - 2, -Wd * 0.35); c.quadraticCurveTo(L / 2 + o * cs * 0.6, 0, L / 2 - 2, Wd * 0.35); c.stroke(); } c.globalAlpha = 1; }
+  // sombra y casco
+  c.fillStyle = "rgba(0,0,0,.28)"; this.hull(c, L, Wd, 3, 4); c.fill();
+  var hg = c.createLinearGradient(0, -Wd / 2, 0, Wd / 2); hg.addColorStop(0, s.dead ? "#3f3f46" : "#cbd5e1"); hg.addColorStop(0.5, s.dead ? "#27272a" : "#94a3b8"); hg.addColorStop(1, s.dead ? "#18181b" : "#475569");
+  c.fillStyle = hg; this.hull(c, L, Wd, 0, 0); c.fill(); c.strokeStyle = s.dead ? "#111" : "#334155"; c.lineWidth = 1.2; c.stroke();
+  // cubierta
+  c.fillStyle = s.dead ? "#3f3f46" : "#e2e8f0"; c.globalAlpha *= 0.55; rrp(-L / 2 + cs * 0.55, -Wd * 0.16, L - cs * 1.0, Wd * 0.32, 3, c); c.fill(); c.globalAlpha = s.ghost ? 0.45 : 1;
+  // puente y torretas
+  if (s.l >= 3) { c.fillStyle = s.dead ? "#52525b" : "#f1f5f9"; rrp(-cs * 0.1, -Wd * 0.28, cs * 0.55, Wd * 0.56, 3, c); c.fill(); c.strokeStyle = "#475569"; c.stroke(); c.fillStyle = "#1e293b"; c.fillRect(cs * 0.02, -Wd * 0.18, cs * 0.12, Wd * 0.12); c.fillRect(cs * 0.22, -Wd * 0.18, cs * 0.12, Wd * 0.12); }
+  for (var q = 0; q < s.l - (s.l >= 3 ? 1 : 0); q++) { var tx = -L / 2 + cs * (0.75 + q * (s.l >= 3 ? 1.0 : 0.6)); if (s.l >= 3 && Math.abs(tx - cs * 0.17) < cs * 0.55) continue; c.fillStyle = s.dead ? "#3f3f46" : "#64748b"; c.beginPath(); c.arc(tx, 0, Wd * 0.2, 0, 7); c.fill(); c.strokeStyle = s.dead ? "#27272a" : "#334155"; c.lineWidth = 2.5; c.beginPath(); c.moveTo(tx, 0); c.lineTo(tx - cs * 0.32, 0); c.stroke(); }
+  c.restore();
+};
+Sea.prototype.hull = function (c, L, Wd, dx, dy) { c.beginPath(); c.moveTo(-L / 2 + 2 + dx, dy); c.quadraticCurveTo(-L / 2 + L * 0.12 + dx, -Wd / 2 + dy, -L / 2 + L * 0.3 + dx, -Wd / 2 + dy); c.lineTo(L / 2 - 4 + dx, -Wd / 2 + dy); c.quadraticCurveTo(L / 2 - 1 + dx, dy, L / 2 - 4 + dx, Wd / 2 + dy); c.lineTo(-L / 2 + L * 0.3 + dx, Wd / 2 + dy); c.quadraticCurveTo(-L / 2 + L * 0.12 + dx, Wd / 2 + dy, -L / 2 + 2 + dx, dy); c.closePath(); };
+Sea.prototype.fire = function (c, x, y, cs, t, i, sunk) {
+  // humo que sube y fuego que titila
+  for (var k = 0; k < 4; k++) { var o = ((t * 0.5 + k * 0.25 + i * 0.07) % 1), sx = x + Math.sin(o * 4 + i) * cs * 0.12, sy = y - o * cs * 0.9; c.fillStyle = "rgba(" + (sunk ? "40,40,45" : "70,70,75") + "," + (0.45 * (1 - o)) + ")"; c.beginPath(); c.arc(sx, sy, cs * (0.14 + o * 0.22), 0, 7); c.fill(); }
+  if (sunk) { c.fillStyle = "rgba(0,0,0,.35)"; c.beginPath(); c.arc(x, y, cs * 0.3, 0, 7); c.fill(); c.strokeStyle = "#fecaca"; c.lineWidth = 2.2; c.beginPath(); c.moveTo(x - cs * 0.18, y - cs * 0.18); c.lineTo(x + cs * 0.18, y + cs * 0.18); c.moveTo(x + cs * 0.18, y - cs * 0.18); c.lineTo(x - cs * 0.18, y + cs * 0.18); c.stroke(); return; }
+  var f = 0.8 + Math.sin(t * 17 + i) * 0.12 + Math.sin(t * 29 + i * 3) * 0.08, gr = c.createRadialGradient(x, y + cs * 0.05, 0, x, y, cs * 0.34 * f);
+  gr.addColorStop(0, "#fff7c2"); gr.addColorStop(0.35, "#fbbf24"); gr.addColorStop(0.7, "#ea580c"); gr.addColorStop(1, "rgba(185,28,28,0)"); c.fillStyle = gr;
+  c.beginPath(); c.moveTo(x - cs * 0.22 * f, y + cs * 0.12); c.quadraticCurveTo(x - cs * 0.25, y - cs * 0.1, x - cs * 0.04, y - cs * 0.36 * f); c.quadraticCurveTo(x + cs * 0.02, y - cs * 0.12, x + cs * 0.1, y - cs * 0.28 * f); c.quadraticCurveTo(x + cs * 0.28, y - cs * 0.05, x + cs * 0.22 * f, y + cs * 0.12); c.closePath(); c.fill();
+};
 function View(root, api) {
   var el = api.el, self = this; this.api = api; this.last = null; this.ov = null; this.draft = [null, null, null, null, null]; this.sel = 0; this.vert = false; this.hoverI = -1; this.sent = false;
   this.my = api.seats.indexOf(api.me); this.opU = api.seats[1 - this.my];
@@ -172,6 +253,7 @@ View.prototype.buildPlace = function () {
   this.wait = el("p", "nv-wait");
   side.appendChild(this.list); side.appendChild(row); side.appendChild(this.ready); side.appendChild(this.wait);
   wrap.appendChild(this.pg.g); wrap.appendChild(side); P.appendChild(wrap);
+  this.ps = new Sea(this.pg.g);
 };
 View.prototype.tapPlace = function (i) {
   if (this.sent) return; var r = Math.floor(i / N), c = i % N, self = this;
@@ -192,6 +274,7 @@ View.prototype.paintPlace = function () {
     var ok = fits(this.draft, s, this.sel); cellsOf(s).forEach(function (c) { cells[c].classList.add(ok ? "pv" : "pvbad"); });
   }
   this.items.forEach(function (b, k) { b.classList.toggle("on", k === self.sel && !self.draft[k]); b.classList.toggle("done", !!self.draft[k]); b.disabled = self.sent; });
+  this.ps.set(this.draft.filter(Boolean), []);
   var full = this.draft.every(Boolean); this.ready.disabled = !full && !this.sent; this.ready.textContent = this.sent ? "Cambiar flota" : "¡Listo!"; this.ready.className = "on-btn " + (this.sent ? "ghost" : "green");
   [this.rot, this.rnd, this.clr].forEach(function (b) { b.disabled = self.sent; }); this.rot.textContent = this.vert ? "↻ Girar (vertical)" : "↻ Girar (horizontal)";
   var d = this.last, opReady = d && d.ready[1 - this.my];
@@ -207,6 +290,7 @@ View.prototype.buildBattle = function () {
   a.appendChild(this.opHead); a.appendChild(this.og.g); a.appendChild(this.opLeft);
   b.appendChild(this.myHead); b.appendChild(this.mg.g); b.appendChild(this.myLeft);
   B.appendChild(a); B.appendChild(b);
+  this.os = new Sea(this.og.g); this.ms = new Sea(this.mg.g);
 };
 View.prototype.shoot = function (i) { var d = this.last; if (!d || d.phase !== "battle" || d.turn !== this.my || d.paused || d.op.shots[i]) return; this.api.act({ k: "shot", i: i }); this.og.g.classList.add("busy"); };
 function leftList(el, box, sunkIdx) { box.innerHTML = ""; FLEET.forEach(function (f, k) { var s = el("span", "nv-tag" + (sunkIdx.indexOf(k) > -1 ? " gone" : ""), f.name + " (" + f.l + ")"); box.appendChild(s); }); }
@@ -236,6 +320,9 @@ View.prototype.recv = function (d) {
   var mc = {}; (d.mine.ships || []).forEach(function (s, k) { cellsOf(s).forEach(function (c, j, all) { mc[c] = (s.v ? " v" : " h") + (j === 0 ? " s0" : j === all.length - 1 ? " s1" : "") + (d.mine.sunk.indexOf(k) > -1 ? " dead" : ""); }); });
   for (i = 0; i < N * N; i++) { var m = d.mine.shots[i]; var cl = "nv-c" + (mc[i] !== undefined ? " ship" + mc[i] : "") + (m === 1 ? " miss" : m === 2 ? " hit" : ""); if (isNew && L.by !== my && L.i === i) cl += " boom"; this.mg.cells[i].className = cl; }
   this.og.g.classList.toggle("armed", myTurn);
+  var sunkShips = (d.mine.ships || []).map(function (s, k) { return { r: s.r, c: s.c, v: s.v, l: s.l, dead: d.mine.sunk.indexOf(k) > -1 }; });
+  this.ms.set(sunkShips, d.mine.shots); this.os.set([], d.op.shots, (opShips || []).map(function (s) { return { r: s.r, c: s.c, v: s.v, l: s.l }; }));
+  if (isNew) (L.by === my ? this.os : this.ms).boom(L.i, L.res === "agua" ? "miss" : "hit");
   this.opHead.textContent = "Flota de @" + this.opU; this.myHead.textContent = "Tu flota";
   leftList(el, this.opLeft, d.op.sunkIdx); leftList(el, this.myLeft, d.mine.sunk);
   if (isNew) {
@@ -262,7 +349,7 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
-View.prototype.destroy = function () { document.removeEventListener("keydown", this.onKey); };
+View.prototype.destroy = function () { document.removeEventListener("keydown", this.onKey); [this.ps, this.os, this.ms].forEach(function (x) { if (x) x.kill(); }); };
 if (typeof module !== "undefined" && module.exports) { module.exports = { core: core, Host: Host }; return; }
 root.OnlineGames.register("naval", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

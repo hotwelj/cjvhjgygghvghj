@@ -15,7 +15,7 @@ Mesa.prototype.alive = function () { return this.p.filter(function (x) { return 
 Mesa.prototype.next = function (i, pred) { var n = this.p.length; for (var k = 1; k <= n; k++) { var j = (i + k) % n; if (pred(this.p[j], j)) return j; } return -1; };
 Mesa.prototype.newHand = function () {
   var self = this; this.hand++; this.deck = shuffle(deck()); this.board = []; this.street = 0; this.over = null; this.log = [];
-  this.p.forEach(function (x) { x.cards = []; x.bet = 0; x.total = 0; x.folded = x.out; x.allin = false; x.last = ""; x.show = false; });
+  this.p.forEach(function (x) { x.cards = []; x.bet = 0; x.total = 0; x.folded = x.out; x.allin = false; x.last = ""; x.show = false; x.raised = false; }); this.lastRaiser = null;
   this.dealer = this.next(this.dealer, function (x) { return !x.out; });
   var heads = this.alive().length === 2;
   var sbI = heads ? this.dealer : this.next(this.dealer, function (x) { return !x.out; }), bbI = this.next(sbI, function (x) { return !x.out; });
@@ -34,6 +34,9 @@ Mesa.prototype.legal = function (i) {
 };
 Mesa.prototype.act = function (i, a) {
   if (this.over || i !== this.cur) return false; var x = this.p[i], L = this.legal(i), self = this;
+  var A = root.Aprende; if (A && !x.bot) {                    // lo que hacés vos y aprenden las compus
+    if (L.call > 0 && this.lastRaiser != null && this.p[this.lastRaiser].bot && (a.k === "fold" || a.k === "call" || a.k === "raise")) A.obs("texas", "fold_raise", a.k === "fold" ? 1 : 0);
+    if (a.k === "raise" && L.canRaise) x.raised = true; }
   if (a.k === "fold") { x.folded = true; x.last = "Se retira"; }
   else if (a.k === "check" || (a.k === "call" && L.call === 0)) { if (!L.check) return false; x.last = "Pasa"; }
   else if (a.k === "call") { this.put(x, L.call); x.last = x.allin ? "All-in" : "Iguala " + L.call; }
@@ -42,7 +45,7 @@ Mesa.prototype.act = function (i, a) {
     var inc = to - this.curBet; this.put(x, to - x.bet);
     if (inc >= this.minRaise) this.minRaise = inc;                 // un all-in corto no reabre la apuesta
     if (to > this.curBet) { this.curBet = to; this.need = {}; this.p.forEach(function (y, j) { if (j !== i && !y.folded && !y.allin) self.need[j] = 1; }); }
-    x.last = x.allin ? "All-in " + to : "Sube a " + to;
+    x.last = x.allin ? "All-in " + to : "Sube a " + to; this.lastRaiser = i;
   } else return false;
   delete this.need[i];
   this.log.push(x.name + ": " + x.last);
@@ -68,6 +71,7 @@ Mesa.prototype.check = function () {
 Mesa.prototype.showdown = function () {
   var self = this, live = this.p.filter(function (x) { return !x.folded; });
   live.forEach(function (x) { x.best = P.best(x.cards.concat(self.board)); x.show = true; });
+  if (root.Aprende) live.forEach(function (x) { if (!x.bot && x.raised) root.Aprende.obs("texas", "raise_bluff", x.best.v[0] <= 1 && x.best.v[1] < 12 ? 1 : 0); });   // subió y mostró poco (nada o un par chico)
   var levels = live.map(function (x) { return x.total; }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; });
   var prev = 0, pots = [];
   levels.forEach(function (L) {
@@ -122,7 +126,10 @@ function botDecide(m, i, dif, est) {
   var odds = L.call / Math.max(1, pot + L.call), R = Math.random();
   var strong = eq > (nOpp > 2 ? 0.45 : nOpp === 2 ? 0.55 : 0.66) - (E.aggr - 1) * 0.06;
   var scared = m.p.some(function (y, j) { return j !== i && !y.folded && y.allin; });            // alguien fue all-in: menos faroles
-  var bluffNow = !scared && m.street < 3 && R < E.bluff * cfg.k * (nOpp > 2 ? 0.5 : 1);
+  // lo aprendido de vos: si te retirás seguido cuando te suben, te farolea más; si subís de farol, te paga más liviano
+  var A = root.Aprende, you = m.p.filter(function (y) { return !y.bot; })[0], vsYou = you && !you.folded && dif !== "facil" && A;
+  var foldK = vsYou ? Math.max(0.6, Math.min(1.8, A.rate("texas", "fold_raise", 0.35, 6) / 0.35)) : 1, bluffY = vsYou ? A.rate("texas", "raise_bluff", 0.2, 6) : 0.2;
+  var bluffNow = !scared && m.street < 3 && R < E.bluff * cfg.k * foldK * (nOpp > 2 ? 0.5 : 1);
   var semi = !scared && m.street >= 1 && m.street < 3 && eq > 0.32 && eq < 0.5 && R < E.bluff * 1.4 * cfg.k;   // proyecto: sube para robar o completar
   if (L.canRaise && strong && eq > 0.82 && m.street < 2 && R < E.slow) { x.say = "Paso… por ahora."; return L.check ? { k: "check" } : { k: "call" }; }   // se hace el que no tiene
   if (L.canRaise && (strong && R < 0.75 * Math.min(1.25, E.aggr) || bluffNow || semi)) {
@@ -132,7 +139,7 @@ function botDecide(m, i, dif, est) {
     return { k: "raise", to: to };
   }
   if (L.check) return { k: "check" };
-  var need = odds + (dif === "dificil" ? 0.03 : 0) - E.loose * cfg.k;
+  var need = odds + (dif === "dificil" ? 0.03 : 0) - E.loose * cfg.k - (vsYou && m.lastRaiser === m.p.indexOf(you) ? Math.max(-0.05, Math.min(0.12, (bluffY - 0.2) * 0.4)) : 0);
   if (eq >= need || (eq > need - 0.12 && R < E.hero * cfg.k)) { if (eq < need && Math.random() < 0.5) x.say = E.frase[0]; return { k: "call" }; }   // a veces paga para "ver si es mentira"
   return { k: "fold" };
 }
@@ -158,7 +165,7 @@ function Solo(rootEl, api) {
   this.start();
 }
 Solo.prototype.start = function () {
-  clearTimeout(this.t); var names = ["vos"].concat(BOTS.slice(0, this.n)), self = this;
+  clearTimeout(this.t); if (root.Aprende) root.Aprende.fetchGlobal(); var names = ["vos"].concat(BOTS.slice(0, this.n)), self = this;
   this.m = new Mesa(names, 1000, 10, U.poker); this.seats = [];
   [].slice.call(this.table.querySelectorAll(".tx-seat")).forEach(function (s) { s.remove(); });
   names.forEach(function (n, i) { var s = self.api.el("div", "tx-seat s" + names.length + "-" + i); s.innerHTML = '<div class="tx-cards"></div><div class="tx-name"></div><div class="tx-stack"></div><div class="tx-say"></div><div class="tx-bet"></div>'; self.table.appendChild(s); self.seats.push(s); });
@@ -201,7 +208,7 @@ Solo.prototype.paint = function () {
   }
 };
 Solo.prototype.endHand = function () {
-  var m = this.m, self = this, o = m.over; this.paint();
+  var m = this.m, self = this, o = m.over; this.paint(); if (root.Aprende && m.hand % 5 === 0) root.Aprende.flush("texas");
   var w = o.winners.map(function (x) { return (x.name === "vos" ? "Ganaste" : x.name + " gana") + " " + U.fmt(x.won) + (x.hand && !o.noShow ? " con " + x.hand.toLowerCase() : ""); }).join(" · ");
   var you = o.winners.some(function (x) { return x.name === "vos"; }); this.ban.show(w, you ? "win" : "lose"); this.api.sfx(you ? "win" : "tick");
   if (!o.noShow) m.p.forEach(function (x, i) { var win = o.winners.filter(function (z) { return z.name === x.name; })[0]; if (win) [].forEach.call(self.seats[i].querySelectorAll(".cx-card"), function (c, k) { c.classList.add("best"); }); });

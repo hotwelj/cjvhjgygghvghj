@@ -204,7 +204,18 @@ Mesa.prototype.view = function (seat) {
 };
 
 /* ═════════ Host ═════════ */
-function Host(api) { this.api = api; this.seats = api.seats; this.paused = null; }
+/* lo que hace una persona y aprenden las compus (se anota solo si la jugada es válida) */
+function observe(m, seat, a) {
+  if (!a || m.phase !== "play") return null;
+  var t = m.team(seat), p = m.pend, orig = (m.orig || [])[seat] || [], out = [], av = m.avail(seat);
+  var top = orig.reduce(function (x, c) { return Math.max(x, rank(c)); }, 0);
+  if (a.k === "truco" && av.truco === 2 && !(p && p.type === "truco")) out.push(["tcall_bluff", top < 9 ? 1 : 0]);   // cantó truco sin un 2, un 3 ni una brava
+  if ((a.k === "quiero" || a.k === "noquiero") && p && p.caller !== t) out.push([p.type === "truco" ? "tans_fold" : "eans_fold", a.k === "noquiero" ? 1 : 0]);
+  if (a.k === "envido" && !(p && p.type === "envido")) out.push(["ecall_lie", envido(orig) < 23 ? 1 : 0]);   // cantó envido con poco
+  if (a.k === "play" && !m.res.length && !m.cur.length && top >= 11) { var h = m.hands[seat], hi = h.reduce(function (x, c) { return Math.max(x, rank(c)); }, 0); out.push(["p1_top", rank(a.c) === hi ? 1 : 0]); }   // con una brava, ¿la tiró de salida?
+  return out;
+}
+function Host(api) { this.api = api; this.seats = api.seats; this.paused = null; if (root.Aprende) root.Aprende.fetchGlobal(); }
 Host.prototype.start = function () {
   var o = this.api.opts;
   this.mesa = new Mesa(this.seats.length, o.puntos === 15 ? 15 : 30, !!o.flor); this.mesa.deal(); this.push();
@@ -216,7 +227,10 @@ Host.prototype.push = function () {
 Host.prototype.onMsg = function (from, d) {
   if (!d || d.k !== "a" || this.paused || !this.mesa) return;
   var seat = this.seats.indexOf(from); if (seat < 0) return;
-  var m = this.mesa, r = m.act(seat, d.a); if (!r.ok) { this.api.send(from, { k: "bad" }); return; }
+  var m = this.mesa, before = !/^compu\d*$/.test(from) && root.Aprende ? observe(m, seat, d.a) : null;
+  var r = m.act(seat, d.a); if (!r.ok) { this.api.send(from, { k: "bad" }); return; }
+  if (before) before.forEach(function (o) { root.Aprende.obs("truco", o[0], o[1]); });
+  if (m.phase === "over" && root.Aprende) root.Aprende.flush("truco");
   var self = this; this.push();
   if (m.phase === "between") { var h = this.mesa.hid; this.api.timer(function () { if (self.mesa.hid === h && !self.paused && self.mesa.next()) self.push(); else if (self.mesa.hid === h) self.wait = true; }, m.summary && m.summary.reveal ? 4800 : 3800); }
 };
@@ -256,7 +270,16 @@ function Bot(api) {
   var ks = Object.keys(TIPOS); this.tipo = ks[Math.floor(R() * ks.length)]; this.T = TIPOS[this.tipo];
   this.pers = { miente: this.T.miente * (0.8 + R() * 0.4), calla: this.T.calla, envido: 0.8 + R() * 0.5, salida: R() };
   // lo que va aprendiendo del rival: si se achica, si acepta todo, si miente cuando canta
-  this.rv = { trucoCall: 0, trucoFold: 0, envCall: 0, envFold: 0, rCalls: 0, rBluffs: 0 }; this.lastPend = null; this.lastHid = -1; this.rivCalled = false; this.prevTricks = null;
+  this.rv = { trucoCall: 0, trucoFold: 0, envCall: 0, envFold: 0, rCalls: 0, rBluffs: 0 };
+  var A = root.Aprende;
+  if (A) {                                    // arranca sabiendo cómo juega la gente (y vos en especial): se suma como partidas ya vistas
+    var N0 = dif === "facil" ? 3 : 6, hb = A.rate("truco", "tcall_bluff", 0.25), el = A.rate("truco", "ecall_lie", 0.2), st = A.rate("truco", "p1_top", 0.35);
+    this.rv.trucoCall = N0; this.rv.trucoFold = N0 * A.rate("truco", "tans_fold", 0.33);
+    this.rv.envCall = N0; this.rv.envFold = N0 * A.rate("truco", "eans_fold", 0.33);
+    this.rv.rCalls = N0; this.rv.rBluffs = N0 * hb;
+    // y se parece a la gente: miente parecido a como mienten las personas (sin pasarse)
+    this.cfg.bluff *= Math.max(0.65, Math.min(1.5, hb / 0.25)); this.envLieK = Math.max(0.6, Math.min(1.6, el / 0.2)); this.humanTop = st;
+  } this.lastPend = null; this.lastHid = -1; this.rivCalled = false; this.prevTricks = null;
   this.api = api; this.me = api.seats.indexOf(api.me); this.n = api.seats.length; this.team = this.me % 2; this.key = ""; this.hid = -1; this.orig = null; this.bluff = false; this.lastSay = 0; this.greeted = false;
 }
 Bot.prototype.say = function (k, force) {             // charla de mesa (con moderación)
@@ -343,7 +366,8 @@ Bot.prototype.thinkCard = function (d, N) {
     var win = 0; for (var k = 0; k < N; k++) { var pool = unseen.slice(), opp = []; for (var j = 0; j < oppN && pool.length; j++) opp.push(pool.splice(Math.floor(R() * pool.length), 1)[0]); win += simHand(d.hand, opp, cur, res, iLead, manoMe, c, R); }
     var sc = win / N, r = rank(c);
     // guardar la brava: mostrarla en primera regala información y te deja sin con qué cantar después
-    if (first && hs.length === 3 && r === top && r >= 9) sc -= 0.07 + (r >= 12 ? 0.04 : 0);
+    var hk = self.humanTop == null ? 1 : Math.max(0.6, Math.min(1.3, 1.3 - self.humanTop));   // si la gente casi nunca sale con la brava, la compu tampoco
+    if (first && hs.length === 3 && r === top && r >= 9) sc -= (0.07 + (r >= 12 ? 0.04 : 0)) * hk;
     if (first && iLead && r >= 12) sc -= 0.05;
     sc += (R() - 0.5) * self.cfg.mcNoise;
     if (sc > bestS) { bestS = sc; best = c; }
@@ -397,13 +421,13 @@ Bot.prototype.recv = function (d) {
     if (last === "falta") { A({ k: env >= 31 || (env >= 28 && op >= target - 5) || target - op <= 2 || (env >= 26 && R < T.callBluff * 0.6) ? "quiero" : "noquiero" }); return; }
     if (env >= 31 && R < 0.6 && (has("real") || has("falta"))) { A({ k: "envido", t: has("real") ? "real" : "falta" }); return; }
     if (env >= 29 && stake === 1 && has("envido") && R < 0.35 * T.raise) { A({ k: "envido", t: "envido" }); return; }
-    if (env <= 23 && stake === 1 && has("real") && R < T.envLie * 0.5) { this.bluffUsed = true; A({ k: "envido", t: "real" }); return; }   // sube el envido mintiendo
+    if (env <= 23 && stake === 1 && has("real") && R < T.envLie * (this.envLieK || 1) * 0.5) { this.bluffUsed = true; A({ k: "envido", t: "real" }); return; }   // sube el envido mintiendo
     var efr2 = rd ? this.foldRate("env") : 0.33, th = (this.cfg.envTh || 26) + stake + (d.mano % 2 === t ? -1 : 0);
     A({ k: env >= th || (env >= th - 3 && R < 0.35 + T.callBluff * 0.5) ? "quiero" : "noquiero" }); return;
   }
   if (mustAnswer && p.type === "truco") {
     if (av.env.length && env >= 27) { A({ k: "envido", t: env >= 31 && has("real") ? "real" : "envido" }); return; }   // el envido va primero
-    if (av.env.length && env <= 21 && R < T.envLie * 0.4) { this.bluffUsed = true; A({ k: "envido", t: "envido" }); return; }
+    if (av.env.length && env <= 21 && R < T.envLie * (this.envLieK || 1) * 0.4) { this.bluffUsed = true; A({ k: "envido", t: "envido" }); return; }
     var callB = T.callBluff + rd * (this.rivBluffRate() - 0.25) * 0.8;                 // si viene mintiendo seguido, se la aguanta
     var raiseAt = 0.78 - (T.raise - 1) * 0.25;
     if (av.truco && (P > raiseAt || this.trap && P > 0.6 || (this.bluff && R < 0.22 * T.raise) || (P > 0.42 && R < 0.12 * (T.raise - 0.6)))) { if (P < 0.5) this.bluffUsed = true; A({ k: "truco" }); return; }
@@ -418,7 +442,7 @@ Bot.prototype.recv = function (d) {
     var efr = rd ? this.foldRate("env") : 0.33, nearEnd = target - op <= 6 && target - my > 6;
     if (env >= 33 && this.pers.calla > 0.2 && R < 0.35) { /* se calla el envido alto para que el rival cante y subirle */ }
     else if (env >= 28 || (env >= 25 && R < 0.3 * this.pers.envido)) { A({ k: "envido", t: "envido" }); return; }
-    else if (env < 22 && R < T.envLie * (this.bluff ? 1.4 : 0.7) + rd * Math.max(0, efr - 0.4) * 0.6) { this.bluffUsed = true; A({ k: "envido", t: nearEnd && has("falta") && R < 0.3 ? "falta" : "envido" }); return; }   // envido mentido
+    else if (env < 22 && R < T.envLie * (this.envLieK || 1) * (this.bluff ? 1.4 : 0.7) + rd * Math.max(0, efr - 0.4) * 0.6) { this.bluffUsed = true; A({ k: "envido", t: nearEnd && has("falta") && R < 0.3 ? "falta" : "envido" }); return; }   // envido mentido
   }
   if (av.truco && d.lvl < 4) {
     var tw = this.cfg.tw || 0, want = (av.truco === 2 ? 0.66 : av.truco === 3 ? 0.78 : 0.88) + tw - (T.raise - 1) * 0.12;

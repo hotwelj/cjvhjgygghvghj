@@ -143,6 +143,7 @@ function View(root, api) {
   var tw = el("div", "gd-tw"); this.table = el("table", "gd-sheet"); tw.appendChild(this.table);
   w.appendChild(this.info); w.appendChild(this.status); w.appendChild(tray); w.appendChild(this.hint); w.appendChild(this.rollBtn); w.appendChild(tw);
   this.w = w; root.appendChild(w); this.buildSheet();
+  if (window.Mesa3D && Mesa3D.supported()) this.go3d(tray);
 }
 View.prototype.buildSheet = function () {
   var el = this.api.el, api = this.api, self = this, t = this.table, thead = el("thead"), hr = el("tr");
@@ -179,6 +180,7 @@ View.prototype.paintDice = function (d, rolled) {
     b.setAttribute("aria-pressed", h ? "true" : "false");
     if (rolled && !h) { b.classList.remove("roll"); void b.offsetWidth; b.classList.add("roll"); b.style.animationDelay = (i * 0.04) + "s"; }
   });
+  if (this.S) this.sync3d(d, rolled);
 };
 View.prototype.paintSheet = function (d) {
   var api = this.api, self = this, mine = this.mine();
@@ -231,6 +233,62 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
-View.prototype.destroy = function () {};
+/* ── Dados en 3D: salen del cubilete, ruedan por el paño y caen en su cara; los guardados se adelantan con un aro dorado ── */
+View.prototype.go3d = function (tray) {
+  var self = this, stage = this.api.el("div", "m3-stage gd3"); tray.parentNode.insertBefore(stage, tray); stage.appendChild(tray);
+  Mesa3D.load(function (ok) { if (!ok || self.dead) return; try { self.build3d(stage, tray); } catch (e) { if (self.S) { self.S.dispose(); self.S = null; } stage.classList.remove("on"); } });
+};
+var FACE = { 1: [0, 0, 0], 6: [Math.PI, 0, 0], 3: [0, 0, Math.PI / 2], 4: [0, 0, -Math.PI / 2], 2: [-Math.PI / 2, 0, 0], 5: [Math.PI / 2, 0, 0] };
+var PIPS = { 1: [[0, 0]], 2: [[-1, -1], [1, 1]], 3: [[-1, -1], [0, 0], [1, 1]], 4: [[-1, -1], [1, -1], [-1, 1], [1, 1]], 5: [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], 6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]] };
+View.prototype.build3d = function (stage, tray) {
+  var self = this; stage.classList.add("on"); tray.classList.add("m3-over");
+  var S = this.S = new Mesa3D.Scene(stage, { cam: [0, 6.9, 4.7], look: [0, 0, 0.05], fov: 34, lamp: 110 }), T = S.T;
+  S.fit = function (a) { var t = Math.tan(34 * Math.PI / 360), D = Math.max(4.35 / (t * a), 2.4 / t) * 1.02, n = Math.hypot(6.9, 4.7); return [0, 6.9 / n * D, 4.7 / n * D + 0.05]; };   // encuadra justo la bandeja
+  S.table(S.wood([70, 42, 24], { rep: 3, seed: 4, coat: 0.15, rough: 0.6 }));
+  var rim = S.wood([120, 62, 28], { seed: 21 }), TW = 7.4, TD = 3.7;
+  S.mesh(new T.BoxGeometry(TW, 0.06, TD), S.felt([18, 96, 52]), null, 0, 0.03, 0);
+  [[0, -TD / 2 - 0.15, TW + 0.6, 0.3], [0, TD / 2 + 0.15, TW + 0.6, 0.3]].forEach(function (b) { S.mesh(S.rbox(b[2], 0.42, b[3], 0.1), rim, null, b[0], 0.21, b[1]); });
+  [-1, 1].forEach(function (sd) { S.mesh(S.rbox(0.3, 0.42, TD, 0.1), rim, null, sd * (TW / 2 + 0.15), 0.21, 0); });
+  // cubilete de cuero
+  var cupM = new T.MeshStandardMaterial({ color: 0x5a2e14, roughness: 0.55 }), cup = new T.Group(); S.mesh(new T.CylinderGeometry(0.62, 0.52, 1.3, 40, 1, true), cupM, cup, 0, 0.65, 0).material.side = T.DoubleSide;
+  S.mesh(new T.TorusGeometry(0.62, 0.05, 10, 40), new T.MeshStandardMaterial({ color: 0xc8a050, metalness: 0.8, roughness: 0.3 }), cup, 0, 1.3, 0).rotation.x = Math.PI / 2;
+  S.mesh(new T.CylinderGeometry(0.52, 0.52, 0.05, 40), cupM, cup, 0, 0.03, 0); S.add(cup, 3.25, 0, -2.75); cup.rotation.z = 0.08; this.cup = cup;
+  // dados
+  var body = new T.MeshPhysicalMaterial({ color: 0xf8f6f0, roughness: 0.25, clearcoat: 0.7, clearcoatRoughness: 0.15 }), pipM = new T.MeshStandardMaterial({ color: 0x151515, roughness: 0.5 }), red = new T.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.5 });
+  var sz = 0.74, pg = new T.CylinderGeometry(sz * 0.09, sz * 0.09, 0.01, 20), dd = sz * 0.26, hh = sz / 2 + 0.002;
+  var faces = [[1, function (a, b) { return [a, hh, b]; }, [0, 0, 0]], [6, function (a, b) { return [a, -hh, b]; }, [0, 0, 0]], [3, function (a, b) { return [hh, a, b]; }, [0, 0, Math.PI / 2]], [4, function (a, b) { return [-hh, a, b]; }, [0, 0, Math.PI / 2]], [2, function (a, b) { return [a, b, hh]; }, [Math.PI / 2, 0, 0]], [5, function (a, b) { return [a, b, -hh]; }, [Math.PI / 2, 0, 0]]];
+  this.d3 = []; var ring = new T.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.85 });
+  for (var i = 0; i < 5; i++) {
+    var yaw = new T.Group(), die = new T.Group(); yaw.add(die); S.mesh(S.rbox(sz, sz, sz, sz * 0.17), body, die);
+    faces.forEach(function (f) { PIPS[f[0]].forEach(function (p) { var m = S.mesh(pg, f[0] === 1 ? red : pipM, die); var q = f[1](p[0] * dd, p[1] * dd); m.position.set(q[0], q[1], q[2]); m.rotation.set(f[2][0], f[2][1], f[2][2]); if (f[0] === 1) m.scale.set(1.5, 1, 1.5); }); });
+    var rg = new T.Mesh(new T.RingGeometry(0.48, 0.56, 40), ring); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.065; rg.visible = false; S.scene.add(rg);
+    S.add(yaw, 0, sz / 2 + 0.06, 0); yaw.visible = false; this.d3.push({ yaw: yaw, die: die, ring: rg, v: 0, held: false, x: 0, z: 0 });
+  }
+  S.onResize = function () { self.place3d(); };
+  S.resize(); if (this.last) this.sync3d(this.last, false);
+};
+View.prototype.slot = function (i, held) { return { x: -2.6 + i * 1.3, z: held ? 1.05 : -0.35 }; };
+View.prototype.place3d = function () { var S = this.S, self = this; this.dice.forEach(function (b, i) { var d = self.d3[i], y = 0.06; S.place(b, S.rectOf([[d.x - 0.5, y, d.z - 0.5], [d.x + 0.5, y, d.z - 0.5], [d.x - 0.5, y + 0.8, d.z + 0.5], [d.x + 0.5, y, d.z + 0.5]])); }); };
+View.prototype.sync3d = function (d, rolled) {
+  var S = this.S, self = this, held = this.localHeld || d.held, base = 0.74 / 2 + 0.06; if (!S) return;
+  this.d3.forEach(function (o, i) {
+    var v = d.dice[i], h = !!held[i] && d.rolls > 0, tg = self.slot(i, h);
+    o.ring.visible = h; o.ring.position.x = tg.x; o.ring.position.z = tg.z;
+    if (!v) { o.yaw.visible = false; o.v = 0; return; }
+    var face = FACE[v];
+    if (rolled && !h) {                                             // tirada: sale del cubilete, vuela, rebota dos veces y queda en su cara
+      var sx = 3.1, sz0 = -1.7 + (Math.random() - 0.5) * 0.3, yaw0 = (Math.random() - 0.5) * 0.9, sp = [Math.floor(Math.random() * 3 + 2) * Math.PI * 2 + (Math.random() - 0.5), Math.floor(Math.random() * 2 + 1) * Math.PI * 2, Math.floor(Math.random() * 3 + 2) * Math.PI * 2 + (Math.random() - 0.5)];
+      o.yaw.visible = true; o.yaw.rotation.y = yaw0; var delay = i * 70, dur = 950 + Math.random() * 200;
+      S.anim(dur, function (e) { o.yaw.position.x = sx + (tg.x - sx) * Mesa3D.ease.out(e); o.yaw.position.z = sz0 + (tg.z - sz0) * e;
+        var hop = e < 0.45 ? Math.sin(e / 0.45 * Math.PI) * 1.6 : e < 0.75 ? Math.sin((e - 0.45) / 0.3 * Math.PI) * 0.5 : Math.sin((e - 0.75) / 0.25 * Math.PI) * 0.12; o.yaw.position.y = base + hop;
+        var k = 1 - Mesa3D.ease.out(e); o.die.rotation.set(face[0] + sp[0] * k, face[1] + sp[1] * k, face[2] + sp[2] * k); }, "lin", delay, function () { o.yaw.rotation.y = (Math.random() - 0.5) * 0.25; S.kick(30); });
+      if (i === 0) S.anim(500, function (e) { self.cup.rotation.z = 0.08 + Math.sin(e * Math.PI) * 0.9; self.cup.position.y = Math.sin(e * Math.PI) * 0.5; }, "inOut");
+    } else if (o.v !== v || !o.yaw.visible) { o.yaw.visible = true; o.die.rotation.set(face[0], face[1], face[2]); o.yaw.position.set(tg.x, base, tg.z); }
+    else if (o.held !== h) { var fx = o.yaw.position.x, fz = o.yaw.position.z; S.anim(320, function (e) { o.yaw.position.x = fx + (tg.x - fx) * e; o.yaw.position.z = fz + (tg.z - fz) * e; o.yaw.position.y = base + Math.sin(e * Math.PI) * 0.45; }, "inOut"); }
+    o.v = v; o.held = h; o.x = tg.x; o.z = tg.z;
+  });
+  this.place3d(); S.kick(1400);
+};
+View.prototype.destroy = function () { this.dead = true; if (this.S) { this.S.dispose(); this.S = null; } };
 root.OnlineGames.register("generala", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

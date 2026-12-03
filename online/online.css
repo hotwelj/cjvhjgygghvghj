@@ -1107,3 +1107,60 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 .s2-layer .s2-t.v2048,.s2-layer .s2-t.v4096{box-shadow:0 0 24px 6px rgba(243,215,116,.6),inset 0 -4px 0 rgba(0,0,0,.1)}
 /* truco: cartas de la mesa más grandes y mesa más alta en pantallas grandes */
 @media (min-width:700px){.tr-table{height:350px}.tr-table.n4{height:420px}.tr-pc{width:62px;height:96px}.tr-pc+.tr-pc{margin-left:-18px}.tr-played.p-b{bottom:46px}.tr-played.p-t{top:84px}.tr-table.n4 .tr-played.p-t{top:84px}.tr-table.n4 .tr-played.p-b{bottom:46px}}
+/* ═════════ Juegos de mesa en 3D (Mesa3D) ═════════ */
+.m3-stage{position:relative;margin:8px auto 4px}
+.m3-stage.on{width:min(520px,100%);aspect-ratio:1/1;border-radius:18px;overflow:hidden;box-shadow:0 14px 34px rgba(0,0,0,.28);background:#2a1a0e}
+.m3-cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+.m3-stage.on .m3-over{position:absolute;inset:0;margin:0;max-width:none;width:100%;height:100%;background:none!important;box-shadow:none!important;border:0!important;padding:0!important;display:block;aspect-ratio:auto;z-index:2}
+.m3-stage.on .m3-over > *{position:absolute;background:transparent!important;box-shadow:none!important;border:0!important;margin:0}
+.m3-stage.on .m3-over > * > *{opacity:0}
+.m3-stage.on .m3-over > :focus-visible{outline:3px solid #fde047!important;outline-offset:-3px;border-radius:10px}
+.m3-stage.on .m3-over > :not(:disabled):hover{background:rgba(255,255,255,.06)!important;border-radius:10px}
+.m3-stage.c43.on{aspect-ratio:7/6.2;background:#2b3a55}
+.m3-stage.c43.on .c4-cell,.m3-stage.c43.on .c4-ghost{display:none}
+.m3-stage.on .c4-col:not(:disabled):hover{background:rgba(255,255,255,.08)!important}
+.m3-stage.gd3.on{aspect-ratio:2/1;width:min(640px,100%);background:#2a1a0e}
+.m3-stage.gd3.on .gd-die::after{display:none}
+/* Batalla naval: mar dibujado (el tablero de botones queda encima, transparente) */
+.nv-grid.art{gap:0;padding:0;background:#0a3d68;border:4px solid #0f2a44;box-shadow:0 10px 24px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.12)}
+.nv-grid.art::before{display:none}
+.nv-sea{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.nv-grid.art .nv-c{position:relative;z-index:1;background:transparent!important;border-radius:0;box-shadow:none!important}
+.nv-grid.art .nv-c::after,.nv-grid.art .nv-c::before{display:none!important}
+.nv-grid.art .nv-c.pv{background:rgba(74,222,128,.45)!important}.nv-grid.art .nv-c.pvbad{background:rgba(248,113,113,.5)!important}
+.nv-grid.art.target.armed button.nv-c:not(:disabled):hover,.nv-grid.art.target button.nv-c:focus-visible{background:radial-gradient(circle,rgba(253,224,71,.0) 30%,rgba(253,224,71,.65) 32%,rgba(253,224,71,.65) 40%,transparent 42%),rgba(253,224,71,.18)!important}
+.nv-grid.art.target.armed{box-shadow:0 0 0 3px #fde047,0 10px 24px rgba(0,0,0,.25)}
+.m3-stage.ttt3.on{background:#18452f}
+.ttt3-mk{display:inline-block;width:26px;height:26px;position:relative}
+.ttt3-mk.o{border:6px solid #1d4ed8;border-radius:50%;box-shadow:inset 0 2px 3px rgba(0,0,0,.3)}
+.ttt3-mk.x::before,.ttt3-mk.x::after{content:"";position:absolute;left:50%;top:50%;width:28px;height:7px;border-radius:4px;background:#d62828;transform:translate(-50%,-50%) rotate(45deg)}.ttt3-mk.x::after{transform:translate(-50%,-50%) rotate(-45deg)}
+
+/* paños del casino con dibujos impresos, como en una mesa de verdad */
+.cx-table.bj::before,.cx-table.ch::before{content:"";position:absolute;inset:6% 4% 4%;background:center/contain no-repeat;pointer-events:none;opacity:.9}
+.cx-table.bj::before{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20760%20420%22%3E%3Cdefs%3E%3Cpath%20id%3D%22a%22%20d%3D%22M110%20150%20Q380%20320%20650%20150%22/%3E%3Cpath%20id%3D%22b%22%20d%3D%22M150%20190%20Q380%20345%20610%20190%22/%3E%3C/defs%3E%3Cpath%20d%3D%22M80%20130%20Q380%20340%20680%20130%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%222%22%20opacity%3D%22.55%22/%3E%3Cpath%20d%3D%22M95%20205%20Q380%20400%20665%20205%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%221.5%22%20opacity%3D%22.4%22/%3E%3Ctext%20font-family%3D%22Georgia%22%20font-size%3D%2221%22%20font-weight%3D%22700%22%20letter-spacing%3D%224%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.7%22%3E%3CtextPath%20href%3D%22%23a%22%20startOffset%3D%2250%25%22%20text-anchor%3D%22middle%22%3EBLACKJACK%20PAGA%203%20A%202%3C/textPath%3E%3C/text%3E%3Ctext%20font-family%3D%22Georgia%22%20font-size%3D%2212%22%20letter-spacing%3D%223%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.55%22%3E%3CtextPath%20href%3D%22%23b%22%20startOffset%3D%2250%25%22%20text-anchor%3D%22middle%22%3EEL%20CRUPIER%20PIDE%20HASTA%2016%20Y%20SE%20PLANTA%20EN%2017%20%C2%B7%20SEGURO%20PAGA%202%20A%201%3C/textPath%3E%3C/text%3E%3Cg%20transform%3D%22translate%28380%20330%29%22%3E%3Ccircle%20r%3D%2234%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%222.5%22%20opacity%3D%22.75%22/%3E%3Ctext%20y%3D%225%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%22%20font-size%3D%2213%22%20font-weight%3D%22700%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.8%22%3EAPUESTA%3C/text%3E%3C/g%3E%3C/svg%3E")}
+.cx-table.ch::before{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20760%20420%22%3E%3Cdefs%3E%3Cpath%20id%3D%22a%22%20d%3D%22M110%20150%20Q380%20320%20650%20150%22/%3E%3Cpath%20id%3D%22b%22%20d%3D%22M150%20190%20Q380%20345%20610%20190%22/%3E%3C/defs%3E%3Cpath%20d%3D%22M80%20130%20Q380%20340%20680%20130%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%222%22%20opacity%3D%22.55%22/%3E%3Cpath%20d%3D%22M95%20205%20Q380%20400%20665%20205%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%221.5%22%20opacity%3D%22.4%22/%3E%3Ctext%20font-family%3D%22Georgia%22%20font-size%3D%2221%22%20font-weight%3D%22700%22%20letter-spacing%3D%224%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.7%22%3E%3CtextPath%20href%3D%22%23a%22%20startOffset%3D%2250%25%22%20text-anchor%3D%22middle%22%3ECASINO%20HOLD%27EM%3C/textPath%3E%3C/text%3E%3Ctext%20font-family%3D%22Georgia%22%20font-size%3D%2212%22%20letter-spacing%3D%223%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.55%22%3E%3CtextPath%20href%3D%22%23b%22%20startOffset%3D%2250%25%22%20text-anchor%3D%22middle%22%3EEL%20CRUPIER%20CALIFICA%20CON%20PAR%20DE%204%20O%20M%C3%81S%3C/textPath%3E%3C/text%3E%3Cg%20transform%3D%22translate%28330%20330%29%22%3E%3Ccircle%20r%3D%2234%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%222.5%22%20opacity%3D%22.75%22/%3E%3Ctext%20y%3D%225%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%22%20font-size%3D%2213%22%20font-weight%3D%22700%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.8%22%3EANTE%3C/text%3E%3C/g%3E%3Cg%20transform%3D%22translate%28430%20330%29%22%3E%3Ccircle%20r%3D%2234%22%20fill%3D%22none%22%20stroke%3D%22%23f5d78e%22%20stroke-width%3D%222.5%22%20opacity%3D%22.75%22/%3E%3Ctext%20y%3D%225%22%20text-anchor%3D%22middle%22%20font-family%3D%22Georgia%22%20font-size%3D%2213%22%20font-weight%3D%22700%22%20fill%3D%22%23f5d78e%22%20opacity%3D%22.8%22%3EIR%3C/text%3E%3C/g%3E%3C/svg%3E")}
+.cx-table.bj > *,.cx-table.ch > *{position:relative;z-index:1}
+/* Buscaminas: pasto con relieve, tierra hundida al destapar */
+.bm-c:not(.o){background:linear-gradient(160deg,#b5e27c,#8fc957)!important;box-shadow:inset 0 3px 0 rgba(255,255,255,.35),inset 0 -4px 0 rgba(0,0,0,.14)!important}
+.bm-c.alt:not(.o){background:linear-gradient(160deg,#a6d86a,#82bd47)!important}
+.bm-c.o{background:linear-gradient(160deg,#f3e2bd,#e8d2a3)!important;box-shadow:inset 0 3px 5px rgba(120,80,30,.22)!important}
+.bm-c.o.alt{background:linear-gradient(160deg,#ead6aa,#ddc392)!important}
+.bm-c{font-weight:900;text-shadow:0 1px 0 rgba(255,255,255,.6)}
+
+.cx-table.bj > .cx-rule{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.cx-table.bj::before,.cx-table.ch::before{inset:22% 2% 10%}
+@media (max-width:520px){.m3-stage.gd3.on{aspect-ratio:16/10}}
+/* opciones: grupos, contador y llave */
+.on-opt-g{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--text-muted);margin:14px 0 4px;padding-top:10px;border-top:1px solid var(--border-card,#e5e7eb)}
+.on-opt-g:first-child{border-top:0;padding-top:0;margin-top:2px}
+.on-opt.t-num,.on-opt.t-bool{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.on-opt.t-num > span,.on-opt.t-bool > span{margin:0}
+.on-step{display:inline-flex;align-items:center;border:1px solid var(--border-card,#d1d5db);border-radius:12px;overflow:hidden;background:var(--bg-card,#fff)}
+.on-step button{width:38px;height:36px;border:0;background:transparent;font-size:20px;font-weight:900;color:inherit;cursor:pointer}
+.on-step button:hover:not(:disabled){background:rgba(59,130,246,.1)}.on-step button:disabled{opacity:.3;cursor:default}
+.on-step b{min-width:108px;text-align:center;font-size:14px}
+.on-switch{width:52px;height:30px;border-radius:999px;border:0;background:#cbd5e1;position:relative;cursor:pointer;transition:background .2s;flex-shrink:0}
+.on-switch::after{content:"";position:absolute;left:3px;top:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.25);transition:transform .22s cubic-bezier(.34,1.56,.64,1)}
+.on-switch[aria-checked="true"]{background:#16a34a}.on-switch[aria-checked="true"]::after{transform:translateX(22px)}
+.on-switch:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+.on-opt-h{flex-basis:100%;font-size:12px;color:var(--text-muted);margin-top:-2px}

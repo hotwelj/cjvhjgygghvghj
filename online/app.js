@@ -202,10 +202,33 @@ function openCreate(c) { openPlay(c, "on"); }
 /* ───────── Jugar: una sola card por juego, el modo se elige en la configuración ───────── */
 function onlineOf(c) { if (c.online) return byId(c.online); return c.ready && !c.solo && !c.casino ? c : null; }   // a qué juego en sala lleva el modo online
 function hasOffline(c) { return !!(c.ready && (c.bot || c.solo || c.casino)); }
+function optText(op, v) {                              // texto de una opción elegida (para el resumen de la sala)
+  if (op.type === "num") return op.fmt ? op.fmt(v) : op.label + ": " + v;
+  if (op.type === "bool") return v ? (op.on || op.label) : "";
+  var t = ""; (op.values || []).forEach(function (x) { if (x[0] === v) t = x[1]; }); return t;
+}
 function segOpt(box, o, opts, onPick) {
-  var w = el("div", "on-opt"); w.appendChild(el("span", null, o.label)); var sg = el("div", "on-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", o.label);
-  o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(sg.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); if (onPick) onPick(v[0]); }; sg.appendChild(b); });
-  w.appendChild(sg); box.appendChild(w); return w;
+  if (o.group) { var lg = box.querySelectorAll(".on-opt-g"), last = lg.length ? lg[lg.length - 1].textContent : null; if (last !== o.group) box.appendChild(el("div", "on-opt-g", o.group)); }
+  var w = el("div", "on-opt" + (o.type ? " t-" + o.type : "")); w.appendChild(el("span", null, o.label));
+  if (opts[o.id] == null && o.def != null) opts[o.id] = o.def;
+  if (o.type === "num") {                               // contador − valor +
+    var st = el("div", "on-step"), mn = el("button", null, "−"), val = el("b"), pl = el("button", null, "+"); mn.type = pl.type = "button";
+    mn.setAttribute("aria-label", "Menos " + o.label); pl.setAttribute("aria-label", "Más " + o.label); val.setAttribute("aria-live", "polite");
+    var upd = function () { var v = opts[o.id]; val.textContent = o.fmt ? o.fmt(v) : String(v); mn.disabled = v <= o.min; pl.disabled = v >= o.max; };
+    var step = function (d) { var v = Math.max(o.min, Math.min(o.max, (opts[o.id] || 0) + d * (o.step || 1))); if (v === opts[o.id]) return; opts[o.id] = v; upd(); SFX.click(); if (onPick) onPick(v); };
+    mn.onclick = function () { step(-1); }; pl.onclick = function () { step(1); };
+    st.appendChild(mn); st.appendChild(val); st.appendChild(pl); w.appendChild(st); upd();
+  } else if (o.type === "bool") {                       // interruptor
+    var sw = el("button", "on-switch"); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-label", o.label);
+    var paintSw = function () { sw.setAttribute("aria-checked", String(!!opts[o.id])); };
+    sw.onclick = function () { opts[o.id] = !opts[o.id]; paintSw(); SFX.click(); if (onPick) onPick(opts[o.id]); }; paintSw(); w.appendChild(sw);
+  } else {
+    var sg = el("div", "on-seg"); sg.setAttribute("role", "group"); sg.setAttribute("aria-label", o.label);
+    o.values.forEach(function (v) { var b = el("button", null, v[1]); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(sg.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); if (onPick) onPick(v[0]); }; sg.appendChild(b); });
+    w.appendChild(sg);
+  }
+  if (o.hint) w.appendChild(el("small", "on-opt-h", o.hint));
+  box.appendChild(w); return w;
 }
 function openPlay(c, force) {
   if (!c.ready) return;
@@ -250,7 +273,7 @@ function openPlay(c, force) {
         var r = new Net.LocalRoom(c.id, optsOff, bn); setRoom(r); r.startGame(optsOff); return;
       }
       ok.disabled = true; ok.textContent = "Creando…"; err.textContent = "";
-      var opts = optsOn, pr = T.players(opts), parts = [T.name]; T.options.concat(T.onlineOptions || []).forEach(function (op) { op.values.forEach(function (v) { if (opts[op.id] === v[0]) parts.push(v[1]); }); });
+      var opts = optsOn, pr = T.players(opts), parts = [T.name]; T.options.concat(T.onlineOptions || []).forEach(function (op) { var t = optText(op, opts[op.id]); if (t) parts.push(t); });
       var info = parts.join(" · ").replace(/[^\p{L}\p{N} ·,.:()\-–]/gu, "").slice(0, 60);
       Net.Room.create(T.id, pr[1], pub, info).then(function (r) { r.gopts = opts; r.opts = opts; r.gmin = pr[0]; close(); setRoom(r); enterLobby(); })
         .catch(function (e) { err.textContent = e.message; ok.disabled = false; ok.textContent = "Crear sala"; });
@@ -309,7 +332,7 @@ function optSummary(r) {
   if (!c) return "";
   var o = r.isHost ? r.gopts : r.opts;
   if (!o) return c.name;
-  c.options.concat(c.onlineOptions || []).forEach(function (op) { op.values.forEach(function (v) { if (o[op.id] === v[0]) parts.push(v[1]); }); });
+  c.options.concat(c.onlineOptions || []).forEach(function (op) { var t = optText(op, o[op.id]); if (t) parts.push(t); });
   return parts.join(" · ");
 }
 /* ───────── Contra la compu ───────── */
@@ -385,7 +408,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "14"; }
+function ONV() { return window.ONLINE_V || "16"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();

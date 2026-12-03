@@ -306,7 +306,7 @@ function load3D(cb) {
   if (root.THREE3) return cb(true);
   if (!hasGL()) return cb(false);
   var s = document.querySelector("script[data-three3d]");
-  if (!s) { s = document.createElement("script"); s.src = "online/lib/three3d.js?v=1"; s.async = true; s.setAttribute("data-three3d", "1"); document.head.appendChild(s); }
+  if (!s) { s = document.createElement("script"); s.src = "online/lib/three3d.js?v=2"; s.async = true; s.setAttribute("data-three3d", "1"); document.head.appendChild(s); }
   s.addEventListener("load", function () { cb(!!root.THREE3); }); s.addEventListener("error", function () { cb(false); });
 }
 function ctex(T, w, h, draw, rx, ry) { var c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); var t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; if (rx || ry) { t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx || 1, ry || 1); } return t; }
