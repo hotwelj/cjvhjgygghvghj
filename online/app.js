@@ -385,7 +385,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "13"; }
+function ONV() { return window.ONLINE_V || "14"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -474,7 +474,23 @@ function buildQuick() {
 function closeQuick() { $("quick-pop").classList.add("on-hidden"); $("quick-fab").setAttribute("aria-expanded", "false"); }
 
 /* ───────── Arranque ───────── */
+/* papelitos cuando ganás (en cualquier juego): se dispara al aparecer el cartel de fin si dice que ganaste */
+function confetti(host) {
+  try { if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch (e) {}
+  var cv = el("canvas", "gm-confetti"), r = host.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); if (!r.width) return;
+  cv.width = r.width * dpr; cv.height = r.height * dpr; host.appendChild(cv); var g = cv.getContext("2d"), P = [], cols = ["#f472b6", "#facc15", "#38bdf8", "#4ade80", "#fb923c", "#a78bfa"], t0 = performance.now();
+  for (var i = 0; i < 140; i++) P.push({ x: r.width * (0.2 + Math.random() * 0.6), y: r.height * 0.35, vx: (Math.random() - 0.5) * 9, vy: -4 - Math.random() * 9, s: 5 + Math.random() * 6, a: Math.random() * 6, va: (Math.random() - 0.5) * 0.4, c: cols[i % cols.length] });
+  (function f(now) { var k = (now - t0) / 1000; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+    P.forEach(function (p) { p.vy += 0.22; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va; g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.globalAlpha = Math.max(0, 1 - Math.max(0, k - 2) / 1); g.fillStyle = p.c; g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); g.restore(); });
+    if (k < 3 && cv.isConnected) requestAnimationFrame(f); else cv.remove(); })(t0);
+}
+function watchWins() {
+  var root = $("on-gameroot"); if (!root || !window.MutationObserver) return;
+  new MutationObserver(function (ms) { ms.forEach(function (m) { [].forEach.call(m.addedNodes, function (n) { if (n.nodeType !== 1) return; var ov = n.classList && n.classList.contains("g-over") ? n : n.querySelector && n.querySelector(".g-over"); if (!ov) return;
+    var h = ov.querySelector("h3"); if (h && /gan(aste|amos)|¡ganaron vos|primero/i.test(h.textContent) && !/^gan[oó] /i.test(h.textContent)) confetti(ov); }); }); }).observe(root, { childList: true, subtree: true });
+}
 function init() {
+  watchWins();
   var th = (function () { try { return localStorage.getItem("theme") || "light"; } catch (e) { return "light"; } })();
   function applyTheme(t) { document.documentElement.setAttribute("data-theme", t); $("header-theme-btn").textContent = t === "dark" ? "☀️" : "🌙"; }
   applyTheme(th);

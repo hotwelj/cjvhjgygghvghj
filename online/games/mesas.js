@@ -223,7 +223,7 @@ function BlackjackUI(V) {
 BlackjackUI.prototype.render = function (v, prev) {
   var V = this.V, el = V.api.el, me = V.api.me, self = this, f = v.fase;
   U.hand(this.dh, v.crupier || [], (prev && prev.crupier && prev.ronda === v.ronda) ? prev.crupier.filter(function (c) { return c !== "??"; }) : []);
-  this.dv.textContent = (v.crupier || []).length ? (v.crupier.indexOf("??") > -1 ? Core.bjVal([v.crupier[0]]) : Core.bjVal(v.crupier)) : "";
+  U.bjBadge(this.dv, v.crupier || [], { dealer: true });
   this.players.innerHTML = "";
   var who = f === "apuestas" ? v.seats.filter(function (s) { return s.joined && !s.left; }).map(function (s) { return s.u; }) : v.orden;
   who.forEach(function (u) {
@@ -231,7 +231,8 @@ BlackjackUI.prototype.render = function (v, prev) {
     hd.appendChild(V.api.avatar(u)); hd.appendChild(el("b", null, "@" + u)); box.appendChild(hd);
     if (f !== "apuestas" && m) { var hand = el("div", "cx-hand sm"); U.hand(hand, m.c, (self.prev[u] && prev && prev.ronda === v.ronda) ? self.prev[u] : []); self.prev[u] = m.c.slice(); box.appendChild(hand);
       var st = { jugando: v.turno === u ? "Juega…" : "Espera", plantado: "Se plantó", pasado: "Se pasó", bj: "¡Blackjack!", gana: "Gana", pierde: "Pierde", empate: "Empate", blackjack: "¡Blackjack!", "se pasó": "Se pasó" }[m.estado] || m.estado;
-      box.appendChild(el("div", "mx-bjv", Core.bjVal(m.c) + " · " + st + " · " + U.fmt(m.apuesta) + (m.cobro ? " → " + U.fmt(m.cobro) : ""))); }
+      var bv = el("div", "cx-val sm"); U.bjBadge(bv, m.c); box.appendChild(bv);
+      box.appendChild(el("div", "mx-bjv", st + " · " + U.fmt(m.apuesta) + (m.cobro ? " → " + U.fmt(m.cobro) : ""))); }
     else box.appendChild(el("div", "mx-bjv", v.bets[u] ? "Apuesta " + U.fmt(v.bets[u]) + (v.listo[u] ? " · listo ✓" : "") : v.pasa[u] ? "Pasa esta mano" : "Eligiendo…"));
     self.players.appendChild(box);
   });
@@ -255,6 +256,7 @@ function PokerUI(V) {
   this.center = el("div", "tx-center"); this.potEl = el("div", "tx-pot"); this.board = el("div", "cx-hand board"); this.center.appendChild(this.potEl); this.center.appendChild(this.board); this.table.appendChild(this.center);
   this.cd = el("div", "mx-cd"); this.center.appendChild(this.cd);
   this.ban = U.banner(V.api, this.table); this.seats = {}; this.prevBoard = [];
+  this.sheet = U.pokerSheet(V.api, V.body, { note: "Se arma la mejor jugada de 5 cartas con tus 2 y las 5 de la mesa." });
 }
 PokerUI.prototype.layout = function (v) {
   var self = this, el = this.V.api.el, me = this.V.api.me, list = v.seats.map(function (s) { return s.u; }), n = list.length, mi = Math.max(0, list.indexOf(me));
@@ -266,6 +268,7 @@ PokerUI.prototype.render = function (v, prev) {
   var V = this.V, el = V.api.el, me = V.api.me, self = this, h = v.h; this.layout(v);
   var board = h ? h.board : []; U.hand(this.board, board, this.prevBoard); this.prevBoard = board.slice();
   this.potEl.textContent = h ? "Pozo: " + U.fmt(h.pot) : v.fase === "espera" ? "Esperando jugadores sentados" : "";
+  var myp = h ? h.p.filter(function (x) { return x.u === me; })[0] : null; this.sheet.mark(myp && myp.cards && myp.cards.length && myp.cards[0] !== "??" && !myp.folded ? U.poker.current(myp.cards.concat(board)) : "");
   v.seats.forEach(function (s, si) {
     var box = self.seats[s.u]; if (!box) return; var p = h ? h.p.filter(function (x) { return x.u === s.u; })[0] : null, cs = box.querySelector(".tx-cards");
     var want = p ? p.cards : [], key = want.join(); if (cs.dataset.k !== key) { cs.dataset.k = key; U.hand(cs, want, []); }

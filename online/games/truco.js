@@ -252,7 +252,7 @@ var FRASES = {
 };
 function Bot(api) {
   var dif = (api.opts || {}).dif || "normal", R = Math.random; this.dif = dif;
-  this.cfg = dif === "facil" ? { bluff: 0.2, noise: 0.25, rndCard: 0.45, env: 3, read: 0 } : dif === "dificil" ? { bluff: 0.16, noise: 0, rndCard: 0, env: 0, qt: 0.52, envTh: 27, read: 1 } : { bluff: 0.14, noise: 0.12, rndCard: 0.12, env: 1, read: 0.35 };
+  this.cfg = dif === "facil" ? { bluff: 0.2, noise: 0.25, rndCard: 0.35, env: 3, read: 0 } : dif === "dificil" ? { bluff: 0.16, noise: 0, rndCard: 0, env: 0, qt: 0.52, envTh: 27, read: 1, mc: 220, mcNoise: 0.01 } : { bluff: 0.14, noise: 0.12, rndCard: 0.04, env: 1, read: 0.35, mc: 70, mcNoise: 0.06 };
   var ks = Object.keys(TIPOS); this.tipo = ks[Math.floor(R() * ks.length)]; this.T = TIPOS[this.tipo];
   this.pers = { miente: this.T.miente * (0.8 + R() * 0.4), calla: this.T.calla, envido: 0.8 + R() * 0.5, salida: R() };
   // lo que va aprendiendo del rival: si se achica, si acepta todo, si miente cuando canta
@@ -301,9 +301,59 @@ Bot.prototype.winProb = function (d) {
   function f(k, w, l) { if (w >= need) return 1; if (l >= lose) return 0; if (k >= qs.length) return 0.4; return qs[k] * f(k + 1, w + 1, l) + (1 - qs[k]) * f(k + 1, w, l + 1); }
   return f(0, 0, 0);
 };
+/* Elegir carta "pensando": para cada carta posible simula muchas manos con las cartas que el rival puede tener
+   y se queda con la que más gana, sin quemar las bravas cuando no hace falta (guardarlas vale para el truco). */
+function simPlay(hand, cur, res, lead, isMe, R) {               // política razonable para las bazas que faltan (yo y el rival)
+  var h = hand.slice().sort(function (a, b) { return rank(a) - rank(b); });
+  if (!cur.length) {
+    if (!res.length) { var x = R(); return x < 0.55 ? h[Math.min(1, h.length - 1)] : x < 0.8 ? h[0] : h[h.length - 1]; }
+    var won = res.some(function (r) { return r === (isMe ? 0 : 1); }); return won || h.length === 1 ? h[h.length - 1] : h[0];
+  }
+  var best = rank(cur[0].c);
+  for (var i = 0; i < h.length; i++) if (rank(h[i]) > best) return h[i];
+  for (i = 0; i < h.length; i++) if (rank(h[i]) === best && res.length && res[0] === (isMe ? 0 : 1)) return h[i];
+  return h[0];
+}
+function simHand(my, opp, cur, res, iLead, manoMe, firstCard, R) {
+  // equipos en la simulación: 0 = yo, 1 = rival
+  my = my.slice(); opp = opp.slice(); res = res.slice(); cur = cur.slice();
+  var turnMe = cur.length ? true : iLead, played = false;
+  while (true) {
+    while (cur.length < 2) {
+      if (turnMe) { var c = !played ? firstCard : simPlay(my, cur, res, !cur.length, true, R); played = true; my.splice(my.indexOf(c), 1); cur.push({ c: c, me: 1 }); }
+      else { var o = simPlay(opp, cur, res, !cur.length, false, R); opp.splice(opp.indexOf(o), 1); cur.push({ c: o, me: 0 }); }
+      turnMe = !turnMe;
+    }
+    var a = rank(cur[0].c), b = rank(cur[1].c), w = a === b ? "p" : (a > b ? cur[0].me : cur[1].me) ? 0 : 1;
+    res.push(w); var hw = handWinner(res, manoMe ? 0 : 1); if (hw !== null) return hw === 0 ? 1 : 0;
+    turnMe = w === "p" ? manoMe : w === 0; cur = [];
+    if (!my.length && !opp.length) return manoMe ? 1 : 0;
+  }
+}
+Bot.prototype.thinkCard = function (d, N) {
+  var t = this.team, me = this.me, seen = {}, R = Math.random;
+  (this.orig || d.hand).forEach(function (c) { seen[c] = 1; }); d.tricks.forEach(function (tr) { tr.cards.forEach(function (x) { seen[x.c] = 1; }); }); d.cur.forEach(function (x) { seen[x.c] = 1; });
+  var unseen = deck().filter(function (c) { return !seen[c]; }), oppPlayed = 0;
+  d.tricks.forEach(function (tr) { tr.cards.forEach(function (x) { if (x.s % 2 !== t) oppPlayed++; }); }); d.cur.forEach(function (x) { if (x.s % 2 !== t) oppPlayed++; });
+  var oppN = Math.max(0, 3 - oppPlayed), res = d.res.map(function (r) { return r === "p" ? "p" : r === t ? 0 : 1; }), manoMe = d.mano % 2 === t;
+  var cur = d.cur.map(function (x) { return { c: x.c, me: x.s % 2 === t ? 1 : 0 }; }), iLead = !d.cur.length;
+  var hs = d.hand.slice().sort(function (a, b) { return rank(a) - rank(b); }), top = rank(hs[hs.length - 1]), first = d.res.length === 0;
+  var best = null, bestS = -9, self = this;
+  hs.forEach(function (c) {
+    var win = 0; for (var k = 0; k < N; k++) { var pool = unseen.slice(), opp = []; for (var j = 0; j < oppN && pool.length; j++) opp.push(pool.splice(Math.floor(R() * pool.length), 1)[0]); win += simHand(d.hand, opp, cur, res, iLead, manoMe, c, R); }
+    var sc = win / N, r = rank(c);
+    // guardar la brava: mostrarla en primera regala información y te deja sin con qué cantar después
+    if (first && hs.length === 3 && r === top && r >= 9) sc -= 0.07 + (r >= 12 ? 0.04 : 0);
+    if (first && iLead && r >= 12) sc -= 0.05;
+    sc += (R() - 0.5) * self.cfg.mcNoise;
+    if (sc > bestS) { bestS = sc; best = c; }
+  });
+  return best;
+};
 Bot.prototype.pickCard = function (d) {
   var h = d.hand.slice().sort(function (a, b) { return rank(a) - rank(b); }), t = this.team, self = this;
   if (h.length === 1) return h[0];
+  if (this.n === 2 && this.cfg.mc) return this.thinkCard(d, this.cfg.mc);
   if (!d.cur.length) {                                             // salgo yo
     if (d.res.length === 0) {
       if (h.length < 3) return h[h.length - 1];
@@ -319,7 +369,8 @@ Bot.prototype.pickCard = function (d) {
   d.cur.forEach(function (x) { var r = rank(x.c); if (r > best) { best = r; bestTeam = x.s % 2; } else if (r === best && x.s % 2 !== bestTeam) bestTeam = -1; });
   var last = d.cur.length === this.n - 1;
   if (bestTeam === t && (last || best >= 10)) return h[0];          // gana mi compañero: tiro la más baja
-  for (var i = 0; i < h.length; i++) if (rank(h[i]) > best) return h[i];   // la más baja que gane
+  var partnerLeft = !last && this.n > 2 && d.cur.length < this.n - 2;
+  for (var i = 0; i < h.length; i++) if (rank(h[i]) > best) { if (d.res.length === 0 && partnerLeft && rank(h[i]) >= 11 && best <= 7 && i === h.length - 1) return h[0]; return h[i]; }   // la más baja que gane (en primera, si atrás viene el compañero, no quema la brava)
   for (i = 0; i < h.length; i++) if (rank(h[i]) === best && d.res.length && d.res[0] === t) return h[i];   // parda que me sirve
   return h[0];
 };

@@ -33,12 +33,12 @@ Solo.prototype.apply = function (r) {
   this.busy = false; this.hd.set(r.saldo, r.recarga);
   if (r.fin) return this.finish(r.fin);
   var m = r.mano && r.mano.j === "bj" ? r.mano : null;
-  if (m) { U.hand(this.dh, m.crupier, this.prevD); U.hand(this.ph, m.yo, this.prevP); this.prevD = m.crupier.slice(); this.prevP = m.yo.slice(); this.dv.textContent = val(m.crupier.slice(0, 1)); this.pv.textContent = m.valor; this.ban.hide(); }
+  if (m) { U.hand(this.dh, m.crupier, this.prevD); U.hand(this.ph, m.yo, this.prevP); this.prevD = m.crupier.slice(); this.prevP = m.yo.slice(); U.bjBadge(this.dv, m.crupier, { dealer: true }); U.bjBadge(this.pv, m.yo); this.ban.hide(); }
   else if (r.mano) { this.ban.show("Tenés una mano abierta en otro juego del casino. Terminala primero.", "lose"); }
   this.ui(m);
 };
 Solo.prototype.deal = function () {
-  var self = this; this.busy = true; this.ui(null); this.prevP = []; this.prevD = []; this.dh.innerHTML = this.ph.innerHTML = ""; this.dv.textContent = this.pv.textContent = ""; this.ban.hide(); this.api.sfx("click");
+  var self = this; this.busy = true; this.ui(null); this.prevP = []; this.prevD = []; this.dh.innerHTML = this.ph.innerHTML = ""; U.bjBadge(this.dv, []); U.bjBadge(this.pv, []); this.ban.hide(); this.api.sfx("click");
   U.call(this.api, "bj_apostar", { apuesta: this.bet.get() }).then(function (r) { self.apply(r); }).catch(function (e) { self.busy = false; self.ui(null); self.api.toast(e.message); });
 };
 Solo.prototype.play = function (a) {
@@ -47,7 +47,7 @@ Solo.prototype.play = function (a) {
 };
 Solo.prototype.finish = function (f) {
   U.hand(this.ph, f.yo, this.prevP); U.hand(this.dh, f.crupier, this.prevD.filter(function (c) { return c !== "??"; }));
-  this.prevP = []; this.prevD = []; this.dv.textContent = f.vc; this.pv.textContent = f.vy;
+  this.prevP = []; this.prevD = []; U.bjBadge(this.dv, f.crupier, { dealer: true }); U.bjBadge(this.pv, f.yo);
   var net = f.cobro - f.apuesta, msg = { blackjack: "¡Blackjack!", gana: "¡Ganaste!", empate: "Empate", pierde: "Perdiste", "se pasó": "Te pasaste" }[f.res] || f.res;
   this.ban.show(msg + (net > 0 ? " +" + U.fmt(net) : net < 0 ? " −" + U.fmt(-net) : " · recuperás tu apuesta"), net > 0 ? "win" : net < 0 ? "lose" : "");
   this.api.sfx(net > 0 ? "win" : net < 0 ? "lose" : "tick"); this.ui(null);

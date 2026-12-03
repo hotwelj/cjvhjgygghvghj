@@ -16,6 +16,7 @@ function Solo(root, api) {
   var tb = el("table", "cx-pay"); PAGOS.forEach(function (r) { var tr = el("tr"); tr.appendChild(el("td", null, r[0])); tr.appendChild(el("td", null, r[1])); tb.appendChild(tr); }); info.appendChild(tb);
   info.appendChild(el("p", null, "Pagás el ante y ves tus 2 cartas y el flop. Si vas, apostás el doble del ante. El crupier necesita par de 4 o más para calificar: si no califica, cobrás el ante según la tabla y te devuelven la apuesta de ir. Si califica y le ganás, cobrás el ante según la tabla y la de ir 1 a 1."));
   w.appendChild(info);
+  this.sheet = U.pokerSheet(api, w, { note: "Se arma la mejor jugada de 5 cartas con tus 2 y las 5 de la mesa." });
   this.bet = U.betPicker(api, { def: 100, max: 2500, label: "Ante" }); w.appendChild(this.bet.el);
   var row = el("div", "cx-actions"); w.appendChild(row);
   var B = function (txt, cls, fn) { var b = el("button", "on-btn " + cls, txt); b.type = "button"; b.onclick = fn; row.appendChild(b); return b; };
@@ -31,7 +32,8 @@ Solo.prototype.apply = function (r) {
   if (r.fin) return this.finish(r.fin);
   var m = r.mano && r.mano.j === "ch" ? r.mano : null;
   if (r.mano && !m) this.ban.show("Tenés una mano abierta en otro juego del casino. Terminala primero.", "lose");
-  if (m) { this.m = m; U.hand(this.dh, m.crupier, []); U.hand(this.board, m.mesa.concat(["??", "??"]), []); U.hand(this.ph, m.yo, []); this.dn.textContent = ""; this.pn.textContent = ""; this.ban.hide(); }
+  if (m) { this.m = m; U.hand(this.dh, m.crupier, []); U.hand(this.board, m.mesa.concat(["??", "??"]), []); U.hand(this.ph, m.yo, []); this.dn.textContent = ""; this.pn.textContent = ""; this.ban.hide(); this.sheet.mark(U.poker.current(m.yo.concat(m.mesa))); }
+  else this.sheet.mark("");
   this.ui();
 };
 Solo.prototype.finish = function (f) {

@@ -154,6 +154,7 @@ function Solo(rootEl, api) {
   this.center = el("div", "tx-center"); this.board = el("div", "cx-hand board"); this.potEl = el("div", "tx-pot"); this.center.appendChild(this.potEl); this.center.appendChild(this.board); this.table.appendChild(this.center);
   this.ban = U.banner(api, this.table);
   this.act = el("div", "cx-actions tx-act"); w.appendChild(this.act);
+  this.sheet = U.pokerSheet(api, w, { note: "Se arma la mejor jugada de 5 cartas con tus 2 y las 5 de la mesa." });
   this.start();
 }
 Solo.prototype.start = function () {
@@ -174,6 +175,7 @@ Solo.prototype.paint = function () {
   var m = this.m, self = this, el = this.api.el;
   U.hand(this.board, m.board, this.prevBoard); this.prevBoard = m.board.slice();
   this.potEl.textContent = "Pozo: " + U.fmt(m.pot());
+  if (this.sheet) this.sheet.mark(m.p[0] && m.p[0].cards.length && !m.p[0].folded ? U.poker.current(m.p[0].cards.concat(m.board)) : "");
   m.p.forEach(function (x, i) {
     var s = self.seats[i], cs = s.querySelector(".tx-cards"); s.classList.toggle("turn", m.cur === i && !m.over); s.classList.toggle("folded", x.folded && !x.out); s.classList.toggle("out", x.out);
     s.classList.toggle("dealer", m.dealer === i);

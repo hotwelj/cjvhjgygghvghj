@@ -12,6 +12,8 @@ function Solo(root, api) {
   this.cards = el("div", "cx-hand vp-hand"); t.appendChild(this.cards);
   this.hint = el("div", "cx-rule", "Tocá las cartas que querés guardar y después Cambiar."); t.appendChild(this.hint);
   this.ban = U.banner(api, t);
+  var pays = {}; TABLA.forEach(function (r) { pays[r[0] === "Par de J o más" ? "Par" : r[0]] = "×" + r[1]; });
+  this.sheet = U.pokerSheet(api, w, { pays: pays, note: "En este video póker el par solo paga si es de J, Q, K o A." });
   this.bet = U.betPicker(api, { def: 100 }); w.appendChild(this.bet.el);
   var row = el("div", "cx-actions"); w.appendChild(row);
   this.bDeal = el("button", "on-btn green", "Repartir"); this.bDeal.type = "button"; this.bDeal.onclick = function () { self.deal(); }; row.appendChild(this.bDeal);
@@ -28,6 +30,7 @@ Solo.prototype.paint = function (cs, prev, win) {
       c.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.onclick(); } }; }
   });
   [].forEach.call(this.tab.rows, function (tr) { tr.classList.toggle("hit", tr.cells[0].textContent === win); });
+  if (this.sheet) this.sheet.mark(cs.length && cs[0] !== "??" ? U.poker.current(cs) : "");
 };
 Solo.prototype.apply = function (r) {
   this.busy = false; this.hd.set(r.saldo, r.recarga);
