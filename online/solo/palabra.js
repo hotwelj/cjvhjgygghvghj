@@ -55,7 +55,8 @@ Solo.prototype.paint = function () {
   var self = this, best = {};
   this.rows.forEach(function (row, i) {
     var w = i < self.tries.length ? self.tries[i] : i === self.tries.length ? self.cur : "", sc = i < self.tries.length ? score(w, self.ans) : null;
-    row.cs.forEach(function (t, j) { var ch = w[j] || ""; t.textContent = ch.toUpperCase(); t.className = "pw-t" + (ch ? " fill" : "") + (sc ? " r" + sc[j] : ""); if (sc) t.style.animationDelay = j * 90 + "ms"; if (sc) best[ch] = Math.max(best[ch] == null ? -1 : best[ch], sc[j]); });
+    var win = !!sc && w === self.ans; row.el.classList.toggle("win", win);
+    row.cs.forEach(function (t, j) { var ch = w[j] || ""; t.textContent = ch.toUpperCase(); t.className = "pw-t" + (ch ? " fill" : "") + (sc ? " r" + sc[j] : ""); if (sc) t.style.animationDelay = win ? "" : j * 90 + "ms"; t.style.setProperty("--i", j); if (sc) best[ch] = Math.max(best[ch] == null ? -1 : best[ch], sc[j]); });
     row.el.setAttribute("aria-label", w ? "Intento " + (i + 1) + ": " + w + (sc ? " — " + sc.map(function (v) { return ["no está", "en otro lugar", "bien"][v]; }).join(", ") : "") : "Intento " + (i + 1) + " vacío");
   });
   Object.keys(this.keys).forEach(function (k) { var b = self.keys[k]; b.className = "pw-k" + (k === "↵" || k === "⌫" ? " wide" : "") + (best[k] != null ? " r" + best[k] : ""); });

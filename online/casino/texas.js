@@ -128,7 +128,7 @@ function botDecide(m, i, dif, est) {
   var scared = m.p.some(function (y, j) { return j !== i && !y.folded && y.allin; });            // alguien fue all-in: menos faroles
   // lo aprendido de vos: si te retirás seguido cuando te suben, te farolea más; si subís de farol, te paga más liviano
   var A = root.Aprende, you = m.p.filter(function (y) { return !y.bot; })[0], vsYou = you && !you.folded && dif !== "facil" && A;
-  var foldK = vsYou ? Math.max(0.6, Math.min(1.8, A.rate("texas", "fold_raise", 0.35, 6) / 0.35)) : 1, bluffY = vsYou ? A.rate("texas", "raise_bluff", 0.2, 6) : 0.2;
+  var PW = vsYou ? A.peso(dif) : 0, foldK = vsYou ? 1 + (Math.max(0.6, Math.min(1.8, A.rate("texas", "fold_raise", 0.35, 6) / 0.35)) - 1) * PW : 1, bluffY = vsYou ? 0.2 + (A.rate("texas", "raise_bluff", 0.2, 6) - 0.2) * PW : 0.2;
   var bluffNow = !scared && m.street < 3 && R < E.bluff * cfg.k * foldK * (nOpp > 2 ? 0.5 : 1);
   var semi = !scared && m.street >= 1 && m.street < 3 && eq > 0.32 && eq < 0.5 && R < E.bluff * 1.4 * cfg.k;   // proyecto: sube para robar o completar
   if (L.canRaise && strong && eq > 0.82 && m.street < 2 && R < E.slow) { x.say = "Paso… por ahora."; return L.check ? { k: "check" } : { k: "call" }; }   // se hace el que no tiene

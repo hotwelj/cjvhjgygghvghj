@@ -23,17 +23,19 @@ function rollDie() { if (root.crypto && root.crypto.getRandomValues) { var a = n
 var core = { CATS: CATS, value: value, isEsc: isEsc, total: total };
 
 /* ── Host ── */
-function Host(api) { this.api = api; this.seats = api.seats; this.mode = api.opts.servida === "puntos" ? "puntos" : "gana"; this.roll = api._roll || rollDie; }
+function Host(api) { this.api = api; this.seats = api.seats; this.mode = api.opts.servida === "puntos" ? "puntos" : "gana"; this.roll = api._roll || rollDie; this.pj = root.Personajes ? root.Personajes.asignar(api.seats, api.opts, api.me) : []; }
 Host.prototype.start = function () {
   var self = this; this.sheets = this.seats.map(function () { var s = {}; CATS.forEach(function (c) { s[c.id] = null; }); return s; });
   this.gone = this.seats.map(function () { return false; }); this.turn = 0; this.round = 1; this.over = null; this.paused = null; this.newTurn(true); this.push();
 };
 Host.prototype.newTurn = function (first) { this.dice = [0, 0, 0, 0, 0]; this.held = [false, false, false, false, false]; this.rolls = 0; this.rid = (this.rid || 0) + 1; this.lastScore = this.lastScore || null; if (!first) this.push(); };
-Host.prototype.state = function () { return { k: "s", turn: this.turn, dice: this.dice, held: this.held, rolls: this.rolls, rid: this.rid, sheets: this.sheets, round: this.round, over: this.over, paused: this.paused, gone: this.gone, mode: this.mode, last: this.lastScore }; };
+Host.prototype.state = function () { return { k: "s", turn: this.turn, dice: this.dice, held: this.held, rolls: this.rolls, rid: this.rid, sheets: this.sheets, round: this.round, over: this.over, paused: this.paused, gone: this.gone, mode: this.mode, pj: this.pj, last: this.lastScore }; };
 Host.prototype.push = function () { this.api.all(this.state()); };
 Host.prototype.alive = function () { var self = this; return this.seats.filter(function (u, i) { return !self.gone[i]; }).length; };
 Host.prototype.onMsg = function (from, d) {
-  var seat = this.seats.indexOf(from); if (seat < 0 || !d || this.over || this.paused || seat !== this.turn) return;
+  var seat = this.seats.indexOf(from);
+  if (d && d.k === "pj" && seat > -1 && root.Personajes && root.Personajes.get(d.id) && this.pj[seat] !== d.id) { this.pj[seat] = d.id; this.push(); return; }
+  if (seat < 0 || !d || this.over || this.paused || seat !== this.turn) return;
   if (d.k === "hold" && this.rolls > 0 && this.rolls < 3 && Array.isArray(d.held) && d.held.length === 5) { this.held = d.held.map(Boolean); this.push(); return; }
   if (d.k === "roll" && this.rolls < 3) {
     if (this.rolls > 0 && Array.isArray(d.held) && d.held.length === 5) this.held = d.held.map(Boolean);
@@ -141,7 +143,9 @@ function View(root, api) {
   this.hint = el("div", "gd-hint");
   this.rollBtn = el("button", "on-btn green gd-roll", "Tirar"); this.rollBtn.type = "button"; this.rollBtn.onclick = function () { self.doRoll(); };
   var tw = el("div", "gd-tw"); this.table = el("table", "gd-sheet"); tw.appendChild(this.table);
-  w.appendChild(this.info); w.appendChild(this.status); w.appendChild(tray); w.appendChild(this.hint); w.appendChild(this.rollBtn); w.appendChild(tw);
+  w.appendChild(this.info); w.appendChild(this.status);
+  if (window.Personajes) { this.esc = new window.Personajes.Escena(w, "gd-esc"); this.esc.body.appendChild(tray); } else w.appendChild(tray);   // los rivales sentados alrededor, con su cara y su voz
+  w.appendChild(this.hint); w.appendChild(this.rollBtn); w.appendChild(tw);
   this.w = w; root.appendChild(w); this.buildSheet();
   if (window.Mesa3D && Mesa3D.supported()) this.go3d(tray);
 }
@@ -194,10 +198,23 @@ View.prototype.paintSheet = function (d) {
       } else { b.textContent = ""; b.disabled = true; b.setAttribute("aria-label", c.name + " de @" + u + ": libre"); }
     });
   });
-  api.seats.forEach(function (u, i) { self.tots[i].textContent = d.gone[i] ? "abandonó" : String(total(d.sheets[i])); self.heads[i].classList.toggle("turn", d.turn === i && !d.over); });
+  api.seats.forEach(function (u, i) { self.tots[i].textContent = d.gone[i] ? "abandonó" : String(total(d.sheets[i])); self.heads[i].classList.toggle("turn", d.turn === i && !d.over); self.heads[i].textContent = self.nm ? self.nm(i) + (i === self.my ? " (vos)" : "") : self.heads[i].textContent; });
+};
+View.prototype.nm = function (s) { var u = this.api.seats[s], d = this.last, PJ = window.Personajes, P = PJ && d && d.pj && PJ.get(d.pj[s]); return /^compu\d*$/.test(u) && P ? P.nombre : "@" + u; };
+View.prototype.dice2 = function (seat, k, cara, prob) {   // habla un rival (su personaje), a veces
+  var PJ = window.Personajes, d = this.last; if (!PJ || !this.esc || !d || !d.pj || seat === this.my || (prob != null && Math.random() > prob)) return;
+  var t = PJ.frase(d.pj[seat] || PJ.porDefecto(this.api.seats[seat]), k); if (t) this.esc.decir(seat, t, cara);
 };
 View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var api = this.api, prev = this.last; this.last = d;
+  var PJ = window.Personajes, self0 = this;
+  if (PJ && this.esc && d.pj) {
+    var mio = PJ.mio(api.me); if (d.pj[this.my] !== mio && !this.sentPj) { this.sentPj = 1; api.act({ k: "pj", id: mio }); }
+    this.esc.set(api.seats.map(function (u, i) { return i === self0.my || d.gone[i] ? null : { seat: i, id: d.pj[i] || PJ.porDefecto(u), nombre: self0.nm(i) }; }).filter(Boolean));
+    this.esc.turno(d.over ? -1 : d.turn);
+    if (!prev && Math.random() < 0.7) { var first = api.seats.findIndex(function (u, i) { return i !== self0.my; }); this.dice2(first, "hola", "feliz"); }
+  }
+  if (prev && d.turn !== this.my && d.rolls > prev.rolls && prev.turn === d.turn) this.dice2(d.turn, "tirada", "pensando", d.rolls === 1 ? 0.25 : 0.12);
   var rolled = prev && d.rolls > prev.rolls && prev.turn === d.turn, newTurn = !prev || prev.turn !== d.turn || prev.rid !== d.rid && d.rolls === 0;
   if (newTurn || rolled) this.localHeld = null;
   if (!this.mine()) this.localHeld = null;
@@ -206,7 +223,7 @@ View.prototype.recv = function (d) {
   var mine = this.mine(); this.rollBtn.disabled = !mine || d.rolls >= 3 || (d.rolls > 0 && (this.localHeld || d.held).every(Boolean));
   this.rollBtn.textContent = d.rolls === 0 ? "Tirar los dados" : d.rolls >= 3 ? "Sin tiradas: anotá" : "Tirar de nuevo (" + (3 - d.rolls) + (3 - d.rolls === 1 ? " queda)" : " quedan)");
   this.rollBtn.style.visibility = mine ? "visible" : "hidden";
-  var who = "@" + api.seats[d.turn];
+  var who = this.nm(d.turn);
   this.info.textContent = "Ronda " + Math.min(d.round, 11) + " de 11 · Generala servida " + (d.mode === "gana" ? "gana la partida" : "vale 100");
   this.hint.textContent = mine && d.rolls > 0 && d.rolls < 3 ? "Tocá los dados que querés guardar y volvé a tirar, o anotá en la planilla." : mine && d.rolls >= 3 ? "Elegí dónde anotar." : "";
   if (d.paused) this.status.textContent = "@" + d.paused + " se desconectó. Esperando que vuelva…";
@@ -214,9 +231,12 @@ View.prototype.recv = function (d) {
   else this.status.textContent = mine ? (d.rolls === 0 ? "Tu turno: tirá los dados" : "Tu turno · tirada " + d.rolls + " de 3") : "Juega " + who + (d.rolls ? " · tirada " + d.rolls + " de 3" : "");
   if (d.last && (!prev || !prev.last || JSON.stringify(prev.last) !== JSON.stringify(d.last))) {
     var L = d.last, cname = CATS.filter(function (c) { return c.id === L.cat; })[0].name;
-    if (L.servida) api.toast((L.seat === this.my ? "¡" : "@" + api.seats[L.seat] + ": ¡") + cname + " servida!");
-    else if (L.cat === "gen" && L.v) api.toast((L.seat === this.my ? "¡Generala!" : "@" + api.seats[L.seat] + " hizo generala"));
-    else if (L.cat === "doble" && L.v) api.toast((L.seat === this.my ? "¡Doble generala!" : "@" + api.seats[L.seat] + " hizo doble generala"));
+    if (L.seat !== this.my) { var key = !L.v ? "tacho" : L.cat === "gen" || L.cat === "doble" ? "generala" : L.cat === "poker" ? "poker" : L.cat === "full" ? "full" : L.cat === "esc" ? "escalera" : null;
+      if (key) this.dice2(L.seat, key, key === "tacho" ? "enojado" : "feliz", key === "tacho" ? 0.5 : L.servida || key === "generala" ? 1 : 0.6); if (key === "generala" && this.esc) this.esc.salto(L.seat); }
+    else if (L.v && (L.cat === "gen" || L.cat === "doble" || L.servida)) this.api.seats.forEach(function (u, i) { if (i !== self0.my && self0.esc) self0.esc.cara(i, "enojado", 2400); });
+    if (L.servida) api.toast((L.seat === this.my ? "¡" : this.nm(L.seat) + ": ¡") + cname + " servida!");
+    else if (L.cat === "gen" && L.v) api.toast((L.seat === this.my ? "¡Generala!" : this.nm(L.seat) + " hizo generala"));
+    else if (L.cat === "doble" && L.v) api.toast((L.seat === this.my ? "¡Doble generala!" : this.nm(L.seat) + " hizo doble generala"));
   }
   if (mine && (!prev || prev.turn !== d.turn)) api.sfx("turn");
   if (d.over && !this.ov) this.final(d);
@@ -289,6 +309,6 @@ View.prototype.sync3d = function (d, rolled) {
   });
   this.place3d(); S.kick(1400);
 };
-View.prototype.destroy = function () { this.dead = true; if (this.S) { this.S.dispose(); this.S = null; } };
+View.prototype.destroy = function () { this.dead = true; if (this.esc) this.esc.kill(); if (this.S) { this.S.dispose(); this.S = null; } };
 root.OnlineGames.register("generala", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

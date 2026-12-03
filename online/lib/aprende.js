@@ -75,6 +75,7 @@ function heatGet(g) { var H = load()["h_" + g]; return H && H.n >= 1 ? H : null;
 function remember(g, item, max) { var m = load(), L = m["l_" + g] || (m["l_" + g] = []); if (L.indexOf(item) < 0) { L.push(item); if (L.length > (max || 40)) L.shift(); save(); } }
 function recall(g) { return (load()["l_" + g] || []).slice(); }
 function reset(g) { var m = load(); if (g) delete m[g]; else mem = {}; save(); }
-root.Aprende = { remember: remember, recall: recall, heat: heat, heatGet: heatGet, obs: obs, rate: rate, seen: seen, flush: flush, fetchGlobal: fetchGlobal, reset: reset, KEYS: KEYS, _set: function (g) { glob = g; } };
+function peso(dif) { return dif === "dificil" ? 1 : dif === "facil" ? 0 : 0.5; }   // cuánto usa la compu lo que aprendió: fácil nada, normal algo, difícil todo
+root.Aprende = { peso: peso, remember: remember, recall: recall, heat: heat, heatGet: heatGet, obs: obs, rate: rate, seen: seen, flush: flush, fetchGlobal: fetchGlobal, reset: reset, KEYS: KEYS, _set: function (g) { glob = g; } };
 if (root.addEventListener) root.addEventListener("pagehide", function () { Object.keys(pend).forEach(flush); });
 })(typeof window !== "undefined" ? window : globalThis);

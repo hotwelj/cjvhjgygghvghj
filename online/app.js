@@ -256,12 +256,18 @@ function openPlay(c, force) {
       if (mode === "off") {
         sub.textContent = c.casino ? (c.practice ? "Jugás contra compus con fichas de práctica." : "Jugás solo contra la casa con tus fichas del casino.") : "Jugás solo contra rivales manejados por la compu. No hace falta internet una vez cargada la página.";
         if (!(c.solo || c.casino)) (c.options || []).concat(c.botOptions || []).forEach(function (o) { segOpt(body, o, optsOff); });
+        if (c.pj && window.Personajes) {                              // elegís tu personaje y contra quién jugás (cada uno con su forma de jugar y su voz)
+          var tus = Personajes.picker(body, me, null, { voz: false });
+          if (!optsOff.rival || optsOff.rival === Personajes.mio(me)) optsOff.rival = Personajes.paraCompus([Personajes.mio(me)], 1, String(Date.now()))[0];
+          Personajes.picker(body, me, function (id) { optsOff.rival = id; }, { titulo: (c.pjRival || "Tu rival"), cur: optsOff.rival, cls: "riv" });
+        }
         ok.className = "on-btn green"; ok.textContent = "¡Jugar!";
       } else {
         T = onl; if (!optsOn) { optsOn = defaults(T); (T.onlineOptions || []).forEach(function (o) { optsOn[o.id] = o.def; }); if (T.mesa) optsOn.fichas = "reales"; }   // en mesa online arrancan las fichas del casino
         sub.textContent = c.online ? "Abrís una mesa y tus amigos se sientan con el código. Con «las del casino» se juega con las fichas de verdad." : "Vos sos el host: la partida corre en tu navegador. Después compartís el código.";
         T.options.concat(T.onlineOptions || []).forEach(function (o) { segOpt(body, o, optsOn); });
         segOpt(body, { id: "pub", label: "Sala", values: [[true, "Pública (aparece en Salas abiertas)"], [false, "Privada (solo con código)"]] }, { pub: pub }, function (v) { pub = v; try { localStorage.setItem("on_pub", pub ? "1" : "0"); } catch (e) {} });
+        if (c.pj && window.Personajes) Personajes.picker(body, me);
         ok.className = "on-btn"; ok.textContent = "Crear sala";
       }
     }
@@ -359,7 +365,7 @@ function openSolo(c) {
   var ready = base.then(function () { return Impl[c.id] ? null : loadScript(c.file + V); });
   ready.then(function () {
     if (room !== r) return; var G = Impl[c.id]; if (!G || !G.Solo) throw new Error("no disponible");
-    view = new G.Solo($("on-gameroot"), { el: el, sfx: sfx, toast: toast, best: soloBest, store: soloStore, me: r.me, casino: function (action, data) { return Net.api(action, data); } });
+    view = new G.Solo($("on-gameroot"), { el: el, sfx: function (n) { sfx(n); if (n === "win" && !c.casino) { var gr = $("on-gameroot"); setTimeout(function () { confetti(gr); }, 250); } }, toast: toast, best: soloBest, store: soloStore, me: r.me, casino: function (action, data) { return Net.api(action, data); } });
     maybeHowto(c);
   }).catch(function () { toast("No se pudo cargar el juego. Revisá la conexión."); leaveRoom(); });
 }
@@ -390,6 +396,8 @@ function renderLobby() {
     } else { var ph = el("span", "on-av off", "?"); ph.setAttribute("aria-hidden", "true"); li.appendChild(ph); var n2 = el("div", "nm"); n2.appendChild(document.createTextNode("Esperando jugador…")); li.appendChild(n2); }
     ul.appendChild(li);
   }
+  var pjBox = $("lb-pj"); if (!pjBox) { pjBox = el("div", "on-lbpj"); pjBox.id = "lb-pj"; ul.parentNode.insertBefore(pjBox, ul.nextSibling); }
+  if (c.pj && window.Personajes) { if (pjBox.dataset.g !== r.code) { pjBox.innerHTML = ""; pjBox.dataset.g = r.code; Personajes.picker(pjBox, me); } pjBox.hidden = false; } else { pjBox.hidden = true; pjBox.dataset.g = ""; }
   var st = $("lb-start"), wait = $("lb-wait");
   if (r.isHost) {
     var need = Math.max(r.gmin || 2, 2) - r.players.length, ok = r.players.length >= (r.gmin || 2) && r.players.every(function (p) { return p.on; });
@@ -408,7 +416,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "16"; }
+function ONV() { return window.ONLINE_V || "17"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();

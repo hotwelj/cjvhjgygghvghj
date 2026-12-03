@@ -10,6 +10,15 @@ var GY0 = MY - 64, GY1 = MY + 64, GD = 30, POST_R = 8, PR = 15, BR = 10, DT = 1 
 var ACC = 0.1, ACC_K = 0.07, DAMP_P = 0.96, DAMP_B = 0.99, KICK = 5, REACH = PR + BR + 4, CENTER_R = 75;
 var B_P = 0.5, B_B = 0.5, B_WALL = 1, B_POST = 0.5, B_NET = 0.1;      // coeficientes de rebote (se multiplican de a dos, como en Haxball)
 var POSTS = [[FX0, GY0], [FX0, GY1], [FX1, GY0], [FX1, GY1]];
+/* tamaño de la cancha según cuántos juegan (como los estadios de Haxball): 1v1 clásica, 2v2 mediana, 3v3 o más grande */
+var SIZES = { 1: [840, 400, 64, 75], 2: [1040, 480, 74, 85], 3: [1240, 560, 84, 95] }, SZ = 1;
+function sizeFor(n) { return n <= 2 ? 1 : n <= 4 ? 2 : 3; }
+function setStadium(sz) {
+  var S = SIZES[sz] || SIZES[1]; SZ = SIZES[sz] ? sz : 1;
+  W = S[0]; H = S[1]; CX = W / 2; MY = H / 2; FX0 = 50; FX1 = W - 50; FY0 = 30; FY1 = H - 30; GY0 = MY - S[2]; GY1 = MY + S[2]; CENTER_R = S[3];
+  POSTS.length = 0; POSTS.push([FX0, GY0], [FX0, GY1], [FX1, GY0], [FX1, GY1]);
+  if (typeof core !== "undefined") Object.assign(core, { W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, SZ: SZ });
+}
 var NICKS = ["Rulo", "Pocha", "Tano", "Mecha", "Chelo", "Pipa", "Toto", "Luli"];
 
 function rnd() { if (root.crypto && root.crypto.getRandomValues) { var a = new Uint32Array(1); root.crypto.getRandomValues(a); return a[0] / 4294967296; } return Math.random(); }
@@ -23,7 +32,7 @@ function resetPositions(w, koTeam) {                     // como en Haxball: cad
   w.players.forEach(function (p) { tot[p.team]++; });
   w.players.forEach(function (p) {
     var k = cnt[p.team]++, n = tot[p.team], side = p.team === 0 ? -1 : 1;
-    var lane = n === 1 ? 0 : (k - (n - 1) / 2) * (n === 2 ? 110 : 95), depth = n === 1 ? 170 : k === 0 ? 120 : 210;
+    var sx = (FX1 - FX0) / 740, sy = (FY1 - FY0) / 340, lane = (n === 1 ? 0 : (k - (n - 1) / 2) * (n === 2 ? 110 : 95)) * sy, depth = (n === 1 ? 170 : k === 0 ? 120 : 210) * sx;
     p.x = CX + side * depth; p.y = MY + lane; p.vx = p.vy = 0; p.armed = false; p.kickCd = 0;
   });
   w.ball.x = CX; w.ball.y = MY; w.ball.vx = w.ball.vy = 0; w.ko = koTeam; w.koFree = false;
@@ -41,6 +50,7 @@ function collide(a, b, ra, rb, ima, imb, e) {      // dos discos; ima/imb = 1/ma
 }
 function inMouth(y) { return y > GY0 && y < GY1; }
 /* patada de Haxball: la pelota recibe un empujón fijo en la dirección jugador → pelota */
+function mixC(a, b, t) { var A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16), f = function (s) { return Math.round(((A >> s) & 255) * (1 - t) + ((B >> s) & 255) * t); }; return "rgb(" + f(16) + "," + f(8) + "," + f(0) + ")"; }
 function kickImpulse(p, b) { var dx = b.x - p.x, dy = b.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1; return { vx: dx / d * KICK, vy: dy / d * KICK, spin: 0, pw: KICK }; }
 function step(w, ph) {
   var b = w.ball, ps = w.players, i, j, p;
@@ -54,7 +64,7 @@ function step(w, ph) {
     var kicking = p.armed, acc = (kicking ? ACC_K : ACC) * (p.acc || 1);
     p.vx = (p.vx + ax * acc) * DAMP_P; p.vy = (p.vy + ay * acc) * DAMP_P; p.x += p.vx; p.y += p.vy;
     if (p.tap > 0) p.tap -= DT; if (p.kickCd > 0) p.kickCd -= DT; if (p.kickFx > 0) p.kickFx -= DT;
-    p.charge = kicking ? Math.max(0.01, p.pc || 0) : 0;
+    p.charge = kicking ? 1 : 0;
     // los jugadores pueden salir de las líneas pero no del estadio ni meterse en el arco
     if (p.x < PR) { p.x = PR; p.vx = 0; } if (p.x > W - PR) { p.x = W - PR; p.vx = 0; } if (p.y < PR) { p.y = PR; p.vy = 0; } if (p.y > H - PR) { p.y = H - PR; p.vy = 0; }
     if (p.x < FX0 && p.y > GY0 && p.y < GY1) { p.x = FX0; p.vx = Math.max(0, p.vx); }
@@ -86,19 +96,21 @@ function step(w, ph) {
     i = (j + off) % ps.length; p = ps[i];
     var hit = collide(p, b, PR, BR, 0.5, 1, B_P * B_B); if (hit) touch(w, i);
     var dx = b.x - p.x, dy = b.y - p.y, d = Math.sqrt(dx * dx + dy * dy);
-    var holdK = !!(p.inp & 16), pw = 1;
-    if (w.power && p.armed && holdK && d < REACH + 6) {           // Power: con la pelota al pie y patear apretado se carga el pelotazo
-      p.pc = Math.min(1, (p.pc || 0) + DT / 0.9); touch(w, i);
-      b.vx = p.vx + (b.vx - p.vx) * 0.8; b.vy = p.vy + (b.vy - p.vy) * 0.8;   // la pelota se queda pegada al pie mientras cargás
-      continue;
+    var pw = 1;
+    // Power / Comba (como en las salas de Haxball): con la pelota pegada al jugador SIN patear, se va cargando sola hasta ponerse roja;
+    // si te separás de la pelota se descarga. Al patear: Power = más fuerte, Comba = más efecto cuanto más cargada
+    if (w.power || w.comba) {
+      if (d < REACH + 3 && !p.armed) p.pc = Math.min(1, (p.pc || 0) + DT / 1.5);
+      else if (d > REACH + 12) p.pc = Math.max(0, (p.pc || 0) - DT * 1.4);
     }
-    if (w.power && p.pc > 0 && !holdK) { if (d < REACH + 10 && p.armed !== null) { pw = 1 + p.pc * 0.95; p.armed = true; } p.pc = 0; }
-    if (w.power && p.pc > 0 && d > REACH + 16) p.pc = Math.max(0, p.pc - DT * 2);
-    if (p.armed && (d < REACH || pw > 1 && d < REACH + 10)) {
+    if (p.armed && d < REACH) {
+      var pc = p.pc || 0; if (w.power) pw = 1 + pc * 1.0;
       var k = kickImpulse(p, b); b.vx += k.vx * pw; b.vy += k.vy * pw; p.armed = false; p.tap = 0; p.kickFx = 0.25;
-      if (w.comba) { var nx = dx / (d || 1), ny = dy / (d || 1), side = p.vx * -ny + p.vy * nx; b.spin = Math.max(-0.024, Math.min(0.024, -side * 0.0095)); }   // Comba: de costado, dobla
-      touch(w, i); pushEv(w, pw > 1.45 ? "kickhard" : "kick", i);
+      if (w.comba) { var nx = dx / (d || 1), ny = dy / (d || 1), side = p.vx * -ny + p.vy * nx, sg = Math.abs(side) > 0.15 ? (side > 0 ? 1 : -1) : (p.lastSide || 1);
+        b.spin = -sg * (0.003 + pc * 0.024); }                                      // el giro: para el lado al que venías corriendo, más fuerte cuanto más cargada
+      p.pc = 0; touch(w, i); pushEv(w, pw > 1.45 || (w.comba && pc > 0.6) ? "kickhard" : "kick", i);
     }
+    if (Math.abs(p.vx * (b.y - p.y) - p.vy * (b.x - p.x)) > 1) p.lastSide = (p.vx * -(b.y - p.y) + p.vy * (b.x - p.x)) > 0 ? 1 : -1;
   }
   var sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy); if (sp > 22) { b.vx *= 22 / sp; b.vy *= 22 / sp; }
   if (b.x + BR < FX0 && inMouth(b.y)) return 1;                  // la pelota entera pasó la línea
@@ -106,7 +118,7 @@ function step(w, ph) {
   return -1;
 }
 function touch(w, i) { w.lastTouch = i; if (!w.koFree) { w.koFree = true; } }
-var core = { W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, PR: PR, BR: BR, REACH: REACH, newWorld: newWorld, step: step, resetPositions: resetPositions, kickImpulse: kickImpulse };
+var core = { setStadium: setStadium, sizeFor: sizeFor, SZ: SZ, W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, PR: PR, BR: BR, REACH: REACH, newWorld: newWorld, step: step, resetPositions: resetPositions, kickImpulse: kickImpulse };
 
 /* ═════════ Compus (las maneja el host) ═════════
    Piensan como un jugador de Haxball:
@@ -124,11 +136,12 @@ var VMAX = ACC * DAMP_P / (1 - DAMP_P);                     // velocidad tope de
 function Cpu(idx, team, dif) {
   var R = Math.random; this.i = idx; this.team = team; this.c = Object.assign({}, CPU_CFG[dif] || CPU_CFG.normal); this.dif = dif;
   var A = root.Aprende, c = this.c;
-  if (A) {                                     // lo aprendido de la gente: desde dónde patea al arco, a qué palo y cuánto usa el Power
-    var wt = dif === "facil" ? 0.55 : dif === "dificil" ? 0.25 : 0.4, hd = A.rate("futbol", "shot_d", c.shoot / 600, 10) * 600;
+  var PW = A ? A.peso(dif) : 0;
+  if (A && PW > 0) {                                     // lo aprendido de la gente: desde dónde patea al arco, a qué palo y cuánto usa el Power
+    var wt = 0.3 * PW, hd = A.rate("futbol", "shot_d", c.shoot / 600, 10) * 600;
     c.shoot = Math.max(180, Math.min(420, c.shoot * (1 - wt) + hd * 1.1 * wt));
     c.power = Math.max(0, Math.min(1, c.power * (1 - wt) + A.rate("futbol", "power", c.power, 6) * wt));
-    this.aimTop = A.rate("futbol", "aim_top", 0.5, 6);              // si te gusta el palo de arriba, el arquero se para un poco más arriba
+    this.aimTop = 0.5 + (A.rate("futbol", "aim_top", 0.5, 6) - 0.5) * PW;              // si te gusta el palo de arriba, el arquero se para un poco más arriba
   } this.tick = Math.floor(R() * 6); this.kc = 0; this.held = false;
   this.pers = { pase: 0.35 + R() * 0.6, gambeta: 0.25 + R() * 0.6, atras: R() };
   this.aimY = MY; this.aimT = 0; this.tx = 0; this.ty = 0; this.kick = false; this.charge = false;
@@ -160,11 +173,14 @@ Cpu.prototype.think = function (w, team) {
   var ex = this.tx - me.x, ey = this.ty - me.y, dist = Math.hypot(ex, ey);
   POSTS.forEach(function (q) { var qx = q[0] - me.x, qy = q[1] - me.y, qd = Math.hypot(qx, qy), el = Math.hypot(ex, ey) || 1;
     if (qd < PR + POST_R + 20 && qd < el && (qx * ex + qy * ey) / (qd * el) > 0.3) { var sd = (ex * qy - ey * qx) > 0 ? -1 : 1; ex = -qy / qd * sd * 40 - qx / qd * 8; ey = qx / qd * sd * 40 - qy / qd * 8; dist = 40; } });
-  var want = Math.min(VMAX, dist * 0.09 + (this.rush ? 1.2 : 0.2)), dvx = dist ? ex / dist * want - me.vx : -me.vx, dvy = dist ? ey / dist * want - me.vy : -me.vy, inp = 0, dz = 0.12;
+  var want = Math.min(this.charge ? VMAX * 0.45 : VMAX, dist * 0.09 + (this.rush ? 1.2 : 0.2)), dvx = dist ? ex / dist * want - me.vx : -me.vx, dvy = dist ? ey / dist * want - me.vy : -me.vy, inp = 0, dz = 0.12;
   if (dist < 3 && Math.hypot(me.vx, me.vy) < 0.3) { dvx = 0; dvy = 0; }
   if (dvx > dz) inp |= 2; else if (dvx < -dz) inp |= 1; if (dvy > dz) inp |= 8; else if (dvy < -dz) inp |= 4;
-  if (this.charge && w.power) { inp |= 16; if (!this.held) { this.kc = (this.kc + 1) % 1000; this.held = true; } if ((me.pc || 0) >= this.chargeTo) { inp &= ~16; this.charge = false; this.held = false; } }
-  else { this.held = false; if (this.kick) { this.kc = (this.kc + 1) % 1000; inp |= 16; this.kick = false; } }
+  if (this.charge && w.power) {                         // Power: lleva la pelota pegada sin patear hasta que se pone roja, y ahí patea
+    var near = w.players.some(function (o) { return o.team !== self.team && Math.hypot(o.x - b.x, o.y - b.y) < 55; }), dB = Math.hypot(b.x - me.x, b.y - me.y);
+    if ((me.pc || 0) >= this.chargeTo || near || dB > REACH + 40) { this.charge = false; if (dB < REACH + 20) { this.kc = (this.kc + 1) % 1000; inp |= 16; } }
+    this.kick = false;
+  } else if (this.kick) { this.kc = (this.kc + 1) % 1000; inp |= 16; this.kick = false; }
   me.acc = c.acc; me.inp = inp; me.kc = this.kc;
 };
 Cpu.prototype.decide = function (w, team) {
@@ -211,7 +227,8 @@ Cpu.prototype.decide = function (w, team) {
       this.tx = ix + ux * 30; this.ty = iy + uy * 30; this.rush = true;
       var pressure = oppsP.some(function (o) { return Math.hypot(o.x - b.x, o.y - b.y) < 70; });
       if (mode === "tiro" || mode === "pase" || mode === "despeje" || pressure && Math.random() > this.pers.gambeta) {
-        if (w.power && (mode === "tiro" && distGoal > 160 || mode === "despeje") && !pressure && Math.random() < c.power) { this.charge = true; this.chargeTo = Math.min(1, 0.4 + distGoal / 600); }
+        if (this.charge) { /* ya está cargando: sigue llevándola */ }
+        else if (w.power && (mode === "tiro" && distGoal > 160 || mode === "despeje") && !pressure && Math.random() < c.power) { this.charge = true; this.chargeTo = Math.min(1, 0.45 + distGoal / 700); }
         else this.kick = true;
       }
     }
@@ -264,6 +281,7 @@ Host.prototype.start = function () {
   else if (o.relleno) { var per = Math.max(o.por || 2, Math.ceil(humans.length / 2)), cnt = [0, 0]; teams.forEach(function (x) { cnt[x]++; }); addBots(0, per - cnt[0]); addBots(1, per - cnt[1]); }
   if (teams.indexOf(1) < 0) addBots(1, 1); if (teams.indexOf(0) < 0) addBots(0, 1);   // nunca un equipo vacío
   this.names = names; this.teams = teams; this.cpuIdx = cpus;
+  setStadium(sizeFor(teams.length)); this.sz = SZ;
   this.w = newWorld(teams); this.w.power = !!o.power; this.w.comba = !!o.comba;
   this.cpus = cpus.map(function (i) { return new Cpu(i, teams[i], self.dif); });
   this.ph = "count"; this.phT = 3; this.el = 0; this.ot = 0; this.goldenOn = false; this.paused = null; this.n = 0; this.over = null; this.scorer = -1; this.acc = 0; this.last = now(); this.goalBy = -1; this.stats = names.map(function () { return { g: 0, k: 0 }; });
@@ -300,8 +318,8 @@ Host.prototype.fixed = function () {
 };
 Host.prototype.snap = function () {
   var w = this.w, r = function (v) { return Math.round(v * 10) / 10; };
-  return { k: "s", n: this.n, ph: this.ph, el: Math.floor(this.el * 10), du: this.dur, lim: this.limit, pw: this.w.power ? 1 : 0, cb: this.w.comba ? 1 : 0, ot: Math.round(this.ot || 0), sc: w.score, gd: this.goldenOn, b: [r(w.ball.x), r(w.ball.y), Math.round(w.ball.rot * 100) / 100, Math.round(w.ball.spin * 1000)],
-    p: w.players.map(function (p) { return [r(p.x), r(p.y), (p.inp & 16) ? Math.round(p.charge * 10) : -1, p.kickFx > 0 ? 1 : 0]; }), ev: w.ev, sco: this.scorer, own: !!this.own, st: this.goalBy,
+  return { k: "s", sz: this.sz, n: this.n, ph: this.ph, el: Math.floor(this.el * 10), du: this.dur, lim: this.limit, pw: this.w.power ? 1 : 0, cb: this.w.comba ? 1 : 0, ot: Math.round(this.ot || 0), sc: w.score, gd: this.goldenOn, b: [r(w.ball.x), r(w.ball.y), Math.round(w.ball.rot * 100) / 100, Math.round(w.ball.spin * 1000)],
+    p: w.players.map(function (p) { return [r(p.x), r(p.y), p.armed ? 0 : -1, p.kickFx > 0 ? 1 : 0, Math.round((p.pc || 0) * 10)]; }), ev: w.ev, sco: this.scorer, own: !!this.own, st: this.goalBy,
     names: this.names, teams: this.teams, cpu: this.cpuIdx, ko: w.koFree ? -1 : w.ko, over: this.over, paused: this.paused, cnt: this.ph === "count" ? Math.ceil(this.phT) : 0, stats: this.over ? this.stats : null };
 };
 Host.prototype.pushFull = function () { var s = this.snap(); s.full = true; this.api.all(s); };
@@ -358,7 +376,7 @@ function View(rootEl, api) {
   this.resize = function () { var r = self.stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); if (!r.width) return; self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.width * H / W * dpr); self.scale = self.cv.width / W; self.grass = null; };
   window.addEventListener("resize", this.resize); this.resize();
   this.iv = setInterval(function () { self.send(); }, 100);
-  var loop = function () { if (self.dead) return; self.draw(); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+  var loop = function () { if (self.dead) return; self.raf = requestAnimationFrame(loop); try { self.draw(); } catch (e) { if (!self.drawErr) { self.drawErr = 1; console.error("[dibujo]", e); } } }; this.raf = requestAnimationFrame(loop);   // un error de dibujo nunca congela el juego
 }
 View.prototype.setBits = function (b) { if (b !== this.bits) { this.bits = b; this.send(); } };
 View.prototype.kickDown = function () { this.kc = (this.kc + 1) % 1000; this.setBits(this.bits | 16); this.send(); };
@@ -368,6 +386,7 @@ View.prototype.pause = function () { this.bits = 0; this.send(); this.knob.style
 View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var t = performance.now();
   if (this.last && d.n < this.last.n && !d.full) return;
+  if (d.sz && (d.sz !== SZ || this.sz !== d.sz)) { setStadium(d.sz); this.sz = d.sz; this.stage.style.aspectRatio = W + "/" + H; this.resize(); }   // cancha según cuántos juegan
   this.buf.push({ t: t, s: d }); while (this.buf.length > 12) this.buf.shift();
   var prev = this.last; this.last = d; root.__pzLast = d; this.events(d, prev);
   if (this.my >= 0 && d.teams) this.myTeam = d.teams[this.my];
@@ -393,13 +412,13 @@ View.prototype.events = function (d, prev) {
   else if (!d.gd || (prev && prev.gd)) m.classList.add("on-hidden");
 };
 View.prototype.state = function () {
-  if (this.api.isHost && LIVE && LIVE.w) { var w = LIVE.w; return { b: [w.ball.x, w.ball.y, w.ball.rot, w.ball.spin * 1000], p: w.players.map(function (p) { return [p.x, p.y, (p.inp & 16) ? Math.round(p.charge * 10) : -1, p.kickFx > 0 ? 1 : 0]; }), s: this.last }; }
+  if (this.api.isHost && LIVE && LIVE.w) { var w = LIVE.w; return { b: [w.ball.x, w.ball.y, w.ball.rot, w.ball.spin * 1000], p: w.players.map(function (p) { return [p.x, p.y, p.armed ? 0 : -1, p.kickFx > 0 ? 1 : 0, Math.round((p.pc || 0) * 10)]; }), s: this.last }; }
   var B = this.buf; if (!B.length) return null;
   var rt = performance.now() - 70, i = B.length - 1; while (i > 0 && B[i - 1].t > rt) i--;
   var a = B[Math.max(0, i - 1)], c = B[i]; if (a === c || rt >= c.t) return { b: c.s.b, p: c.s.p, s: this.last };
   var f = Math.max(0, Math.min(1, (rt - a.t) / ((c.t - a.t) || 1))), L = function (x, y) { return x + (y - x) * f; };
   if (Math.abs(a.s.b[0] - c.s.b[0]) > 200) f = 1;
-  return { b: [L(a.s.b[0], c.s.b[0]), L(a.s.b[1], c.s.b[1]), c.s.b[2], c.s.b[3]], p: c.s.p.map(function (p, k) { var q = a.s.p[k] || p; return [L(q[0], p[0]), L(q[1], p[1]), p[2], p[3]]; }), s: this.last };
+  return { b: [L(a.s.b[0], c.s.b[0]), L(a.s.b[1], c.s.b[1]), c.s.b[2], c.s.b[3]], p: c.s.p.map(function (p, k) { var q = a.s.p[k] || p; return [L(q[0], p[0]), L(q[1], p[1]), p[2], p[3], p[4]]; }), s: this.last };
 };
 View.prototype.drawPitch = function (ctx) {
   // estadio clásico: pasto a franjas, líneas verde clarito, círculo central y nada más (se dibuja una vez)
@@ -430,14 +449,16 @@ View.prototype.draw = function () {
   // jugadores: disco del color del equipo, borde negro (blanco mientras tenés apretado patear), inicial adentro y nombre abajo
   st.p.forEach(function (p, i) {
     var t = d.teams ? d.teams[i] : i % 2, T = TEAM[t], me = i === self.my, x = p[0], y = p[1], kick = p[2] >= 0;
-    self.disc(ctx, x, y, PR, T.c, kick ? "#fff" : "#000", 2);
-    if (p[2] > 0) { var ch = p[2] / 10; ctx.strokeStyle = "rgba(251,146,60,.95)"; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(x, y, PR + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch); ctx.stroke(); maxC = Math.max(maxC, ch); }
+    var ch = (p[4] || 0) / 10, col = T.c;
+    if (ch > 0) { col = mixC(T.c, "#ff1f1f", Math.min(1, ch * 1.05)); maxC = Math.max(maxC, ch); }          // se va poniendo rojo mientras carga
+    self.disc(ctx, x, y, PR, col, kick ? "#fff" : "#000", 2);
+    if (ch > 0) { ctx.strokeStyle = ch >= 1 ? "rgba(255,40,40," + (0.6 + 0.4 * Math.abs(Math.sin(performance.now() / 90))) + ")" : "rgba(255,90,60,.9)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, PR + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch); ctx.stroke(); }
     var nm = d.names ? d.names[i] : "", bot = d.cpu && d.cpu.indexOf(i) > -1;
     ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(me ? "★" : (nm || "?").charAt(0).toUpperCase(), x, y + 1);
     ctx.font = "12px Arial"; ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillText(nm + (bot ? " 🤖" : ""), x + 1, y + PR + 11); ctx.fillStyle = "#fff"; ctx.fillText(nm + (bot ? " 🤖" : ""), x, y + PR + 10);
   });
   // pelota blanca con borde negro
-  this.disc(ctx, st.b[0], st.b[1], BR, maxC > 0 ? "rgb(255," + Math.round(255 - maxC * 140) + "," + Math.round(255 - maxC * 220) + ")" : "#fff", "#000", 2);   // en Power la pelota se pone naranja mientras cargás
+  this.disc(ctx, st.b[0], st.b[1], BR, maxC > 0 ? "rgb(255," + Math.round(255 - maxC * 200) + "," + Math.round(255 - maxC * 210) + ")" : "#fff", "#000", 2);   // en Power la pelota se pone naranja mientras cargás
   // marcador (arriba, en HTML) con el reloj que va para adelante, como en Haxball
   var du = d.du || 0, el2 = (d.el || 0) / 10, left = du ? Math.max(0, du - el2) : 99, mm = Math.floor(el2 / 60), ss = ("0" + Math.floor(el2 % 60)).slice(-2);
   var sct = d.sc[0] + " - " + d.sc[1], fm = function (x) { return ("0" + Math.floor(x / 60)).slice(-2) + ":" + ("0" + Math.floor(x % 60)).slice(-2); }, tmt = ("0" + mm).slice(-2) + ":" + ss + (d.gd ? " · alargue" : du ? " / " + fm(du) : "") + (d.lim ? " · a " + d.lim : "") + (d.pw ? " · Power" : "") + (d.cb ? " · Comba" : "");

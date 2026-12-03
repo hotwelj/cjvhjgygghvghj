@@ -26,7 +26,7 @@ function Solo(rootEl, api) {
   top.appendChild(this.lvs); top.appendChild(this.tm); top.appendChild(this.er); top.appendChild(nb);
   this.g = el("div", "sd-grid"); this.g.setAttribute("role", "grid"); this.g.setAttribute("aria-label", "Sudoku"); this.cells = [];
   for (var i = 0; i < 81; i++) (function (i) { var b = el("button", "sd-c"); b.type = "button"; b.onclick = function () { self.sel = i; self.paint(); }; if (i % 9 === 2 || i % 9 === 5) b.classList.add("br"); if (Math.floor(i / 9) === 2 || Math.floor(i / 9) === 5) b.classList.add("bb"); self.g.appendChild(b); self.cells.push(b); })(i);
-  var pad = el("div", "sd-pad"); for (var v = 1; v <= 9; v++) (function (v) { var b = el("button", "sd-n", String(v)); b.type = "button"; b.onclick = function () { self.put(v); }; pad.appendChild(b); })(v);
+  var pad = el("div", "sd-pad"); this.pads = []; for (var v = 1; v <= 9; v++) (function (v) { var b = el("button", "sd-n", String(v)); b.type = "button"; b.onclick = function () { self.put(v); }; var q = el("small", "sd-q"); b.appendChild(q); b._q = q; pad.appendChild(b); self.pads[v] = b; })(v);
   var del = el("button", "sd-n del", "Borrar"); del.type = "button"; del.onclick = function () { self.put(0); }; pad.appendChild(del);
   this.msg = el("div", "so-msg"); this.msg.setAttribute("aria-live", "polite");
   w.appendChild(top); w.appendChild(this.g); w.appendChild(pad); w.appendChild(this.msg); rootEl.appendChild(w);
@@ -43,14 +43,24 @@ Solo.prototype.reset = function () {
 };
 Solo.prototype.put = function (v) {
   var i = this.sel; if (this.done || i < 0 || this.puz[i]) return;
-  this.cur[i] = v; if (v && v !== this.sol[i]) { this.errs++; this.api.sfx("lose"); } else if (v) this.api.sfx("place");
+  this.cur[i] = v; if (v && v !== this.sol[i]) { this.errs++; this.api.sfx("lose"); } else if (v) { this.api.sfx("place"); var sw = this; setTimeout(function () { sw.wave(i); }, 0); }
   if (this.cur.every(function (x, k) { return x === this.sol[k]; }, this)) { this.done = true; var t = Math.round((Date.now() - this.t0) / 1000), best = this.api.best("sudoku_" + this.lv, t, true);
     this.msg.textContent = "¡Resuelto en " + fmt(t * 1000) + "!" + (best === t ? " ¡Récord!" : " Récord: " + fmt(best * 1000)); this.api.sfx("win"); }
   this.paint();
 };
+/* detalle: cuando completás una fila, columna o cuadrado, se ilumina en ola */
+Solo.prototype.wave = function (i) {
+  var self = this, r = Math.floor(i / 9), c = i % 9, br = r - r % 3, bc = c - c % 3, units = [[], [], []], k, n = 0;
+  for (k = 0; k < 9; k++) { units[0].push(r * 9 + k); units[1].push(k * 9 + c); units[2].push((br + Math.floor(k / 3)) * 9 + bc + k % 3); }
+  units.forEach(function (u) { if (!u.every(function (q) { return self.cur[q] === self.sol[q]; })) return; n++;
+    u.forEach(function (q, j) { var b = self.cells[q]; b.style.animationDelay = (Math.abs(q - i) % 9) * 35 + "ms"; b.classList.remove("wave"); void b.offsetWidth; b.classList.add("wave"); setTimeout(function () { b.classList.remove("wave"); }, 900); }); });
+  if (n && !this.done) this.api.sfx("tick");
+};
 Solo.prototype.paint = function () {
   var s = this.sel, sv = s >= 0 ? this.cur[s] : 0, self = this;
   this.er.innerHTML = "<small>Errores</small><b>" + this.errs + "</b>";
+  var cnt = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; this.cur.forEach(function (x, k) { if (x && x === self.sol[k]) cnt[x]++; });
+  for (var v = 1; v <= 9; v++) { var pb = this.pads[v]; pb._q.textContent = cnt[v] >= 9 ? "✓" : String(9 - cnt[v]); pb.classList.toggle("full", cnt[v] >= 9); }   // cuántos te faltan de cada número
   this.cells.forEach(function (b, i) {
     var v = self.cur[i], r = Math.floor(i / 9), c = i % 9, sr = Math.floor(s / 9), scc = s % 9;
     var rel = s >= 0 && (r === sr || c === scc || (Math.floor(r / 3) === Math.floor(sr / 3) && Math.floor(c / 3) === Math.floor(scc / 3)));

@@ -1164,3 +1164,145 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 .on-switch[aria-checked="true"]{background:#16a34a}.on-switch[aria-checked="true"]::after{transform:translateX(22px)}
 .on-switch:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
 .on-opt-h{flex-basis:100%;font-size:12px;color:var(--text-muted);margin-top:-2px}
+
+/* ═════════ Personajes (selector, bustos vivos) ═════════ */
+.pj-pick{margin:14px 0 4px}
+.pj-pick-t{margin:0 0 6px;font-weight:800;font-size:13px}
+.pj-row{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.pj-opt{flex:0 0 auto;width:78px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 4px 7px;border-radius:14px;border:2px solid var(--border-card);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(0,0,0,.04));cursor:pointer;color:inherit;font:inherit;transition:transform .18s cubic-bezier(.34,1.56,.64,1),border-color .15s,box-shadow .15s}
+.pj-opt svg{width:56px;height:65px;display:block;filter:drop-shadow(0 3px 3px rgba(0,0,0,.18))}
+.pj-opt span{font-size:11.5px;font-weight:800;line-height:1.15;text-align:center}
+.pj-opt small{font-size:10px;opacity:.7;line-height:1.1;text-align:center}
+.pj-opt:hover{transform:translateY(-2px)}
+.pj-opt.on{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.25);background:linear-gradient(180deg,rgba(245,158,11,.16),rgba(245,158,11,.04))}
+.pj-pick.riv .pj-opt.on{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.22);background:linear-gradient(180deg,rgba(220,38,38,.14),rgba(220,38,38,.03))}
+.pj-opt:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+.pj-lema{margin:2px 0 0;font-size:12px;color:var(--text-muted);min-height:2.6em}
+.pj-voz{display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:4px;cursor:pointer}
+.on-lbpj{margin-top:14px}.on-lbpj[hidden]{display:none}
+.pj-mini{display:inline-flex;width:26px!important;height:26px!important;border-radius:50%;overflow:hidden;background:#fde68a;flex-shrink:0}
+.pj-mini svg{width:30px;height:35px;margin:-1px 0 0 -2px}
+/* el busto: parpadea, mueve la boca al hablar, cambia la cara */
+.pj-vivo{position:relative;transform-origin:50% 100%}
+.pj-vivo svg{width:100%;height:auto;display:block;overflow:visible}
+.pj-svg .pj-boca2,.pj-svg .pj-feliz{display:none}
+.pj-vivo.talk .pj-boca{display:none}.pj-vivo.talk .pj-boca2{display:block;transform-box:fill-box;transform-origin:center;animation:pjTalk .22s ease-in-out infinite alternate}
+.pj-vivo.blink .pj-ojos{transform:scaleY(.1);transform-box:fill-box;transform-origin:center}
+.pj-vivo .pj-ojos{transition:transform .06s}
+.pj-vivo.c-feliz .pj-ojos{display:none}.pj-vivo.c-feliz .pj-feliz{display:block}
+.pj-vivo.c-feliz .pj-boca{d:path("M49 80 Q60 94 71 80")}
+.pj-vivo.c-enojado .pj-ce-i{transform:rotate(14deg) translateY(2px);transform-box:fill-box;transform-origin:center}
+.pj-vivo.c-enojado .pj-ce-d{transform:rotate(-14deg) translateY(2px);transform-box:fill-box;transform-origin:center}
+.pj-vivo.c-enojado .pj-boca{d:path("M51 85 Q60 79 69 85")}
+.pj-vivo.c-pensando .pj-ce-i{transform:translateY(-3px);transform-box:fill-box}
+.pj-vivo.c-pensando .pj-pu{transform:translate(2px,-2px)}
+.pj-vivo.c-pensando .pj-boca{d:path("M53 83 Q60 82 67 85")}
+.pj-vivo .pj-cejas path,.pj-vivo .pj-pu,.pj-vivo .pj-boca{transition:transform .25s,d .25s}
+.pj-vivo{animation:pjIdle 4.5s ease-in-out infinite}
+.pj-vivo.hop{animation:pjHop .55s cubic-bezier(.3,1.6,.5,1),pjIdle 4.5s ease-in-out .55s infinite}
+@keyframes pjTalk{from{transform:scaleY(.35)}to{transform:scaleY(1.15)}}
+@keyframes pjIdle{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(1.5px) rotate(.6deg)}}
+@keyframes pjHop{0%{transform:translateY(0)}35%{transform:translateY(-14px) rotate(-3deg)}70%{transform:translateY(0) rotate(2deg)}100%{transform:none}}
+
+/* ═════════ Truco en primera persona: un boliche con mesa, lámpara, pizarrón y los rivales enfrente ═════════ */
+.tr-scene{position:relative;border-radius:22px;overflow:hidden;padding-top:140px;isolation:isolate;
+  background:
+    radial-gradient(ellipse 60% 70% at 50% 0%,rgba(255,214,140,.42),rgba(255,214,140,0) 70%),
+    repeating-linear-gradient(90deg,rgba(0,0,0,.08) 0 2px,transparent 2px 46px),
+    linear-gradient(180deg,#5a3b2a 0%,#6b452f 58%,#3e2618 59%,#4a2e1d 100%);
+  box-shadow:inset 0 -30px 60px rgba(0,0,0,.35),0 12px 30px rgba(0,0,0,.25)}
+.tr-scene::before{content:"";position:absolute;inset:0 0 auto 0;height:58%;z-index:-1;opacity:.5;
+  background:radial-gradient(circle at 12px 12px,rgba(255,230,180,.18) 2px,transparent 3px) 0 0/24px 24px,
+             linear-gradient(180deg,rgba(0,0,0,.25),transparent 30%)}
+.tr-scene.n4{padding-top:112px}
+.tr-lamp{position:absolute;left:50%;top:-6px;width:92px;height:34px;transform:translateX(-50%);z-index:1;border-radius:0 0 46px 46px/0 0 30px 30px;
+  background:linear-gradient(180deg,#1f2a22,#2f3d33 60%,#43554a);box-shadow:0 18px 40px 14px rgba(255,212,130,.32)}
+.tr-lamp::after{content:"";position:absolute;left:50%;bottom:-7px;width:30px;height:12px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(#fff7d6,#ffd27a 60%,rgba(255,210,122,0));animation:trLampa 6s ease-in-out infinite}
+@keyframes trLampa{0%,100%{opacity:1}48%{opacity:.92}50%{opacity:.7}52%{opacity:.95}}
+.tr-scene.n2 .tr-lamp{left:28%}
+.tr-pizarra{position:absolute;right:14px;top:10px;width:168px;z-index:1;transform:rotate(1.5deg);filter:drop-shadow(0 6px 8px rgba(0,0,0,.4))}
+.tr-pizarra svg{display:block;width:100%;height:auto}
+.tr-pizarra text{fill:#f4f1e6;font:700 13px/1 "Comic Sans MS","Chalkboard SE","Marker Felt",cursive;letter-spacing:1px}.tr-pizarra text.sm{font-size:11px;opacity:.8}
+.tr-chars{position:absolute;inset:0;z-index:2;pointer-events:none}
+.tr-chars .pj-vivo{position:absolute;width:150px;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45))}
+.tr-chars .pj-vivo.p-t{left:50%;top:-4px;margin-left:-75px}
+.tr-scene.n4 .tr-chars .pj-vivo{width:104px}
+.tr-scene.n4 .tr-chars .pj-vivo.p-t{margin-left:-52px;top:12px}
+.tr-scene.n4 .tr-chars .pj-vivo.p-l{left:5%;top:20px;transform:scaleX(-1) rotate(-2deg)}
+.tr-scene.n4 .tr-chars .pj-vivo.p-r{right:5%;top:20px}
+.tr-chars .pj-vivo.turn::after{content:"";position:absolute;left:18%;right:18%;bottom:-2px;height:10px;border-radius:50%;background:radial-gradient(rgba(253,224,71,.8),rgba(253,224,71,0) 70%)}
+.tr-scene .tr-table{z-index:3;margin:0 10px 10px;border-radius:26px 26px 22px 22px;box-shadow:0 -10px 26px rgba(0,0,0,.35),inset 0 0 0 6px #7c4a1e,inset 0 0 0 9px #5b3514,inset 0 18px 50px rgba(0,0,0,.45)}
+.tr-scene .tr-seat.p-t,.tr-scene .tr-seat.p-l,.tr-scene .tr-seat.p-r{top:8px}
+.tr-scene .tr-seat .tr-bub{z-index:8}
+.tr-scene .tr-seat.p-t .tr-bub,.tr-scene .tr-seat.p-l .tr-bub,.tr-scene .tr-seat.p-r .tr-bub{top:auto;bottom:calc(100% + 30px)}
+.tr-scene .tr-say{font-size:14px;max-width:260px;white-space:normal;text-align:center;border-radius:16px;position:relative}
+.tr-scene .tr-say::after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-bottom:0;border-top-color:#fff}
+.tr-scene .tr-seat.p-b .tr-say::after{bottom:auto;top:-7px;border-top:0;border:7px solid transparent;border-bottom-color:#fff}
+/* cartas jugadas: echadas sobre el paño, en perspectiva y cada una con su ángulo */
+.tr-scene .tr-pc{transform:perspective(520px) rotateX(24deg) rotate(var(--rz,0deg))}
+.tr-scene .tr-pc:nth-child(1){--rz:-4deg}.tr-scene .tr-pc:nth-child(2){--rz:3deg}.tr-scene .tr-pc:nth-child(3){--rz:-2deg}
+.tr-scene .tr-pc.win{transform:perspective(520px) rotateX(18deg) translateY(-6px) rotate(var(--rz,0deg))}
+/* tu mano en abanico, como la tenés en la mano */
+.g-wrap.tr .tr-hand{margin-top:-46px;position:relative;z-index:5;gap:0;min-height:150px;align-items:flex-end}
+.g-wrap.tr .tr-card{margin:0 -6px;transform-origin:50% 120%}
+.g-wrap.tr .tr-card:nth-child(1){transform:rotate(-9deg) translateY(6px)}
+.g-wrap.tr .tr-card:nth-child(2){transform:translateY(-4px)}
+.g-wrap.tr .tr-card:nth-child(3){transform:rotate(9deg) translateY(6px)}
+.g-wrap.tr .tr-card:nth-child(1):only-child,.g-wrap.tr .tr-card:nth-child(1):nth-last-child(2){transform:rotate(-5deg)}
+.g-wrap.tr .tr-card:nth-child(2):last-child{transform:rotate(5deg)}
+.g-wrap.tr .tr-card:hover:not(:disabled),.g-wrap.tr .tr-card:focus-visible{transform:translateY(-26px) scale(1.06);z-index:2}
+@media (max-width:640px){
+  .tr-scene{padding-top:104px}.tr-scene.n4{padding-top:92px}
+  .tr-chars .pj-vivo{width:98px}.tr-chars .pj-vivo.p-t{margin-left:-49px}
+  .tr-scene.n4 .tr-chars .pj-vivo{width:80px}.tr-scene.n4 .tr-chars .pj-vivo.p-t{margin-left:-40px}
+  .tr-pizarra{width:112px;right:8px;top:8px}
+  .tr-lamp{width:70px}
+  .tr-scene .tr-table{margin:0 6px 8px}
+  .g-wrap.tr .tr-hand{margin-top:-34px;min-height:126px}
+}
+@media (prefers-reduced-motion:reduce){.pj-vivo,.pj-vivo.hop,.tr-lamp::after{animation:none!important}.pj-vivo.talk .pj-boca2{animation:none}}
+.tr-scene .tr-seat.p-b{left:14px;bottom:12px;transform:none}
+.tr-scene .tr-played.p-b{bottom:64px}
+@media (max-width:640px){.tr-scene .tr-seat.p-b{left:8px;bottom:8px}.tr-scene .tr-played.p-b{bottom:52px}.g-wrap.tr .tr-hand{margin-top:-18px}}
+
+.tr-scene .tr-table.n2{height:262px}
+@media (max-width:640px){.tr-scene .tr-table.n2{height:240px}}
+.tr-scene .tr-table.n4{height:310px}
+.tr-scene.n4 .tr-chars .pj-vivo{width:122px}.tr-scene.n4 .tr-chars .pj-vivo.p-t{margin-left:-61px}
+@media (max-width:640px){.tr-scene .tr-table.n4{height:300px}.tr-scene.n4 .tr-chars .pj-vivo{width:84px}.tr-scene.n4 .tr-chars .pj-vivo.p-t{margin-left:-42px}}
+/* ═════════ Escena genérica con rivales sentados enfrente (Escoba, Generala) ═════════ */
+.pj-escena{position:relative;border-radius:22px;overflow:hidden;isolation:isolate;padding-top:6px;margin:6px 0 10px;
+  background:radial-gradient(ellipse 60% 70% at 50% 0%,rgba(255,214,140,.40),rgba(255,214,140,0) 70%),repeating-linear-gradient(90deg,rgba(0,0,0,.08) 0 2px,transparent 2px 46px),linear-gradient(180deg,#4e3524 0%,#634130 60%,#3e2618 100%);
+  box-shadow:inset 0 -30px 60px rgba(0,0,0,.3),0 12px 30px rgba(0,0,0,.22)}
+.pj-escena .tr-lamp{left:20%}
+.pj-rivales{position:relative;z-index:2;display:flex;justify-content:center;gap:5%;height:128px;pointer-events:none}
+.pj-asiento{position:relative;width:132px;display:flex;justify-content:center}
+.pj-asiento .pj-vivo{width:132px;position:absolute;top:0;filter:drop-shadow(0 10px 14px rgba(0,0,0,.45))}
+.pj-asiento .pj-vivo.turn::after{content:"";position:absolute;left:18%;right:18%;bottom:-2px;height:10px;border-radius:50%;background:radial-gradient(rgba(253,224,71,.8),rgba(253,224,71,0) 70%)}
+.pj-tag{position:absolute;bottom:-6px;z-index:4;background:rgba(0,0,0,.6);color:#fff;font-weight:800;font-size:12px;padding:3px 10px;border-radius:99px;white-space:nowrap}
+.pj-bub{position:absolute;left:100%;top:8px;z-index:9;margin-left:-14px}
+.pj-bub .tr-say{font-size:14px;max-width:220px;white-space:normal;text-align:left;border-radius:16px 16px 16px 4px}
+.pj-escena-body{position:relative;z-index:3;margin:-14px 10px 10px}
+.pj-escena-body>.es-mesa,.pj-escena-body>*{margin:0}
+@media (max-width:640px){.pj-rivales{height:100px}.pj-asiento,.pj-asiento .pj-vivo{width:100px}.pj-bub{left:auto;right:-60px;top:-2px}.pj-bub .tr-say{max-width:170px;font-size:13px}.pj-escena-body{margin:-12px 6px 8px}}
+.pj-rivales{height:146px}
+.pj-tag{bottom:auto;top:70px;left:calc(100% - 22px)}
+.pj-bub{top:4px}
+@media (max-width:640px){.pj-rivales{height:112px}.pj-tag{top:52px;left:calc(100% - 16px);font-size:11px}.pj-bub{right:auto;left:calc(100% - 20px);top:-4px}}
+.gd-esc .pj-escena-body{display:flex;justify-content:center}
+.gd-esc .pj-escena-body>.m3-stage,.gd-esc .pj-escena-body>.gd-tray{flex:1 1 auto;max-width:640px}
+#on-gameroot{position:relative}
+/* Sudoku: ola al completar, números que faltan */
+.sd-c.wave{animation:sdWave .7s ease both}
+@keyframes sdWave{0%{background:#fffdf7}35%{background:#bbf7d0;transform:scale(1.08)}100%{background:#fffdf7;transform:none}}
+.sd-n{position:relative}
+.sd-q{position:absolute;right:6px;top:3px;font-size:10px;font-weight:800;opacity:.55}
+.sd-n.full{opacity:.45}.sd-n.full .sd-q{color:#16a34a;opacity:1}
+/* Palabra: las fichas festejan cuando acertás */
+.pw-row.win .pw-t{animation:pwflip .45s both,pwDance .5s ease both;animation-delay:calc(var(--i,0) * 90ms),calc(var(--i,0) * 90ms + .6s)}
+@keyframes pwDance{0%,100%{transform:none}40%{transform:translateY(-14px)}70%{transform:translateY(3px)}}
+.pw-t{box-shadow:0 2px 0 rgba(0,0,0,.08);transition:transform .1s}
+.pw-t.fill:not(.r0):not(.r1):not(.r2){animation:pwPop .12s ease}
+@keyframes pwPop{50%{transform:scale(1.1)}}
+.pw-k{box-shadow:0 2px 0 rgba(0,0,0,.15);transition:transform .08s}.pw-k:active{transform:translateY(2px);box-shadow:none}
+@media (prefers-reduced-motion:reduce){.sd-c.wave,.pw-row.win .pw-t{animation:none!important}}

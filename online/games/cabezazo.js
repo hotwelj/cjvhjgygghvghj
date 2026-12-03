@@ -6,6 +6,8 @@
 var W = 1000, H = 560, GROUND = 500, GOAL_W = 62, BAR_Y = 318, BAR_H = 14, BALL_R = 17;
 var HEAD_R = 31, FOOT_R = 17, SPEED = 340, JUMP_V = 660, G_P = 1650, G_B = 1250, DT = 1 / 60;
 var KICK_T = 0.22, BALL_MAX = 1350;
+/* cancha más ancha cuando juegan más (1v1 normal, 2v2 o 2v1 más larga) */
+var SZ = 1; function setField(sz) { SZ = sz === 2 ? 2 : 1; W = SZ === 2 ? 1280 : 1000; }
 
 function newWorld(teams, opts) {
   var w = { t: 0, ball: { x: W / 2, y: 220, vx: 0, vy: 0, rot: 0 }, players: [], score: [0, 0], ev: [], evId: 0, lastTouch: -1 };
@@ -121,7 +123,7 @@ function Host(api) {
   this.dur = [60, 90, 120].indexOf(o.tiempo) > -1 ? o.tiempo : 90; this.golden = o.empate !== "empate";
 }
 Host.prototype.start = function () {
-  var self = this; this.w = newWorld(this.seats.map(function (u, i) { return i % 2; }), this.api.opts);
+  var self = this; setField(this.seats.length > 2 ? 2 : 1); this.sz = SZ; this.w = newWorld(this.seats.map(function (u, i) { return i % 2; }), this.api.opts);
   this.ph = "count"; this.phT = 2.2; this.left = this.dur; this.goldenOn = false; this.paused = null; this.n = 0; this.over = null; this.scorer = -1; this.acc = 0; this.last = now();
   LIVE = this; root.__czLive = this; this.pushFull(); this.timer = this.api.interval(function () { self.tick(); }, 8);
 };
@@ -153,7 +155,7 @@ Host.prototype.fixed = function () {
 };
 Host.prototype.snap = function () {
   var w = this.w, r = Math.round;
-  return { k: "s", n: this.n, ph: this.ph, tm: Math.ceil(this.left * 10), sc: w.score, gd: this.goldenOn, b: [r(w.ball.x), r(w.ball.y), Math.round(w.ball.rot * 100) / 100, r(w.ball.vx), r(w.ball.vy)],
+  return { k: "s", sz: this.sz, n: this.n, ph: this.ph, tm: Math.ceil(this.left * 10), sc: w.score, gd: this.goldenOn, b: [r(w.ball.x), r(w.ball.y), Math.round(w.ball.rot * 100) / 100, r(w.ball.vx), r(w.ball.vy)],
     p: w.players.map(function (p) { return [r(p.x), r(p.y), p.kick > 0 ? 1 : 0, r(p.vx || 0), r(p.vy || 0)]; }), ev: w.ev, sco: this.scorer, own: !!this.own, st: this.scorerTeam, over: this.over, paused: this.paused, cnt: this.ph === "count" ? Math.ceil(this.phT) : 0 };
 };
 Host.prototype.pushFull = function () { var s = this.snap(); s.full = true; this.api.all(s); };
@@ -200,8 +202,8 @@ function Bot(api) {
   // ¿soy la compu que anota lo que hace la gente? (una sola por partida, y solo si el rival es una persona)
   this.scribe = !!A && api.seats.filter(function (u) { return /^compu\d*$/.test(u); })[0] === api.me && api.seats.some(function (u, j) { return j % 2 !== self0.team && !/^compu\d*$/.test(u); });
   if (A && this.cfg.adapt) {                    // arranca acordándose de cómo le hacen los goles y desde dónde le pegan
-    var ga = A.rate("cabezazo", "gol_alto", 0.5, 4), k = Math.min(1.5, A.seen("cabezazo", "gol_alto") / 6);
-    this.mem.altos = ga * k; this.mem.bajos = (1 - ga) * k; this.mem.rivLejos = A.rate("cabezazo", "riv_lejos", 0.5, 4);
+    var ga = A.rate("cabezazo", "gol_alto", 0.5, 4), k = Math.min(1.5, A.seen("cabezazo", "gol_alto") / 6) * this.cfg.adapt;
+    this.mem.altos = ga * k; this.mem.bajos = (1 - ga) * k; this.mem.rivLejos = 0.5 + (A.rate("cabezazo", "riv_lejos", 0.5, 4) - 0.5) * this.cfg.adapt;
   }
   this.plan = "conducir"; this.planT = 0; this.planAt = 0; this.wob = 0; this.log = {};
 }
@@ -239,13 +241,19 @@ Bot.prototype.recv = function (d) {
   // rival más cercano a la pelota y compañero
   var riv = null, rd = 1e9, mate = null, role = null;
   d.p.forEach(function (q, j) { if (j === self.i) return; if (j % 2 !== self.team) { var dd = Math.abs(q[0] - b[0]); if (dd < rd) { rd = dd; riv = q; } } else mate = q; });
-  if (riv) { var lej = Math.abs(riv[0] - rivGoal) > 330 ? 1 : 0; this.mem.rivLejos = this.mem.rivLejos * 0.995 + 0.005 * lej; if (this.scribe && t - (this.lejT || 0) > 3000) { this.lejT = t; root.Aprende.obs("cabezazo", "riv_lejos", lej); } }
+  // principio básico: si el rival está quieto (se fue, está distraído o probando), la compu NO se queda esperando: va a buscar el gol, y eso no cuenta para aprender
+  if (riv) { if (!this.rq || Math.abs(riv[0] - this.rq.x) > 4 || Math.abs(riv[1] - this.rq.y) > 4) this.rq = { x: riv[0], y: riv[1], t: t }; }
+  var rivIdle = !!(riv && this.rq && t - this.rq.t > 1500);
+  if (riv && !rivIdle) { var lej = Math.abs(riv[0] - rivGoal) > 330 ? 1 : 0; this.mem.rivLejos = this.mem.rivLejos * 0.995 + 0.005 * lej; if (this.scribe && t - (this.lejT || 0) > 3000) { this.lejT = t; root.Aprende.obs("cabezazo", "riv_lejos", lej); } }
   if (mate) { var mine = (me[0] - ownGoal) * dir, his = (mate[0] - ownGoal) * dir; role = (mine < his - 4 || (Math.abs(mine - his) <= 4 && this.i > d.p.indexOf(mate))) ? "atras" : "adelante"; }
   var s = { prog: (b[0] - ownGoal) * dir / (W - 60), closer: Math.abs(me[0] - b[0]) < rd - 30, ground: b[1] > GROUND - 80 && Math.abs(vy) < 300,
     high: path.slice(0, 36).some(function (q) { return q.y < 400 && q.y > 250; }), rivFront: riv && (riv[0] - me[0]) * dir > 0 && (riv[0] - b[0]) * dir > -10 && Math.abs(riv[0] - b[0]) < 190,
     rivNear: rd < 160, diff: d.sc ? d.sc[this.team] - d.sc[1 - this.team] : 0, left: (d.tm || 900) / 10, role: role };
   this.lastPlan = this.plan || this.lastPlan;
-  if (!this.plan || t > this.planT || (s.prog < 0.2 && vx * dir < -250 && this.plan !== "defensa" && Math.random() < 0.5)) this.choose(s, t);
+  if (rivIdle && s.role !== "atras") {                    // rival quieto: lo pasa por arriba si está en el medio, si no la lleva y define
+    var inWay = riv && (riv[0] - b[0]) * dir > 0 && (rivGoal - riv[0]) * dir > -20, want = inWay && Math.abs(riv[0] - b[0]) < 260 ? "globo" : (rivGoal - b[0]) * dir < 330 ? "remate" : "conducir";
+    if (this.plan !== want) { this.plan = want; this.planAt = t; } this.planT = t + 500; }
+  else if (!this.plan || t > this.planT || (s.prog < 0.2 && vx * dir < -250 && this.plan !== "defensa" && Math.random() < 0.5)) this.choose(s, t);
   var behind = (b[0] - me[0]) * dir < -8, tx = me[0], plan = this.plan, kickOk = false, lob = null, el = t - this.planAt;
   // intercepción: primer punto alcanzable con la pelota abajo (para el pie)
   var inter = null; for (var k = 0; k < path.length; k++) { var q = path[k]; if (q.y < GROUND - 75) continue; var sx = q.x - dir * 30; if (Math.abs(sx - me[0]) / SPEED + 0.06 <= q.t) { inter = q; break; } }
@@ -297,8 +305,12 @@ Bot.prototype.recv = function (d) {
       var kv = kickVec(me[0] + mvx * tk, me[1], mvx, dir, qk.x, qk.y, bvx2, bvy2);
       if (!kv) continue;
       var out = predictBall(qk.x, qk.y, kv.vx, kv.vy, 1.4), val = 0, gl = false, own = false;
-      for (var o = 0; o < out.length; o++) { var q2 = out[o]; if (q2.y > BAR_Y + BAR_H + 4) { if ((q2.x - rivGoal) * dir > -36) { gl = true; break; } if ((q2.x - ownGoal) * dir < 36) { own = true; break; } } }
-      var endx = out[out.length - 1].x; val = gl ? 1 : own ? -1 : Math.max(-0.6, Math.min(0.8, ((endx - b[0]) * dir) / 700));
+      var blocked = false;
+      for (var o = 0; o < out.length; o++) { var q2 = out[o];
+        if (!blocked && o > 3) d.p.forEach(function (rq, j) { if (j % 2 !== self.team && Math.abs(q2.x - rq[0]) < 30 && q2.y > rq[1] - 96 && q2.y < GROUND) blocked = true; });   // el rival está en el camino
+        if (blocked) break;
+        if (q2.y > BAR_Y + BAR_H + 4) { if ((q2.x - rivGoal) * dir > -36) { gl = true; break; } if ((q2.x - ownGoal) * dir < 36) { own = true; break; } } }
+      var endx = out[Math.min(out.length - 1, o)].x; val = gl ? 1 : own ? -1 : Math.max(-0.6, Math.min(0.8, ((endx - b[0]) * dir) / 700)); if (blocked && !gl) val = Math.min(val, 0.05);
       var want = kickOk && (danger ? val > -0.3 : gl || (lob === true ? kv.elev > 30 && val > 0.1 : val > (plan === "conducir" && !press ? 0.45 : 0.08)));
       if (want && Math.random() < c.kick) { this.kc++; this.kcoolT = t + 170; this.log.k = (this.log.k || 0) + 1; if (gl) this.log.kg = (this.log.kg || 0) + 1; }
       break;
@@ -319,7 +331,7 @@ function hash(s) { var h = 7; for (var i = 0; i < s.length; i++) h = (h * 31 + s
 
 function View(root, api) {
   var el = api.el, self = this; this.api = api; this.my = api.seats.indexOf(api.me); this.myTeam = this.my % 2; this.buf = []; this.last = null; this.ov = null; this.evSeen = 0; this.kc = 0; this.jc = 0; this.bits = 0; this.parts = []; this.shake = 0; this.dead = false;
-  this.looks = api.seats.map(function (u) { var h = hash(u); return { skin: SKIN[h % SKIN.length], hair: HAIR[(h >> 3) % HAIR.length], style: (h >> 6) % 4, name: u }; });
+  this.looks = api.seats.map(function (u) { var h = hash(u); return { skin: SKIN[h % SKIN.length], hair: HAIR[(h >>> 3) % HAIR.length], style: (h >>> 6) % 4, name: u }; });
   var w = el("div", "g-wrap cz"); w.style.position = "relative";
   var stage = el("div", "cz-stage"); this.cv = el("canvas", "cz-cv"); this.cv.setAttribute("role", "img"); this.cv.setAttribute("aria-label", "Cancha de Cabezazo"); stage.appendChild(this.cv);
   this.msg = el("div", "cz-msg on-hidden"); stage.appendChild(this.msg);
@@ -348,10 +360,11 @@ function View(root, api) {
   };
   document.addEventListener("keydown", this.onKey); document.addEventListener("keyup", this.onKey);
   this.onBlur = function () { self.bits = 0; self.sendInput(); }; window.addEventListener("blur", this.onBlur);
-  this.resize = function () { var r = self.stage.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1); self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.width * H / W * dpr); self.scale = self.cv.width / W; };
+  this.q = 2; try { var qq = localStorage.getItem("cz_q"); if (qq != null) this.q = +qq; } catch (e) {}       // calidad: 2 alta, 1 media, 0 liviana (se ajusta sola)
+  this.resize = function () { var r = self.stage.getBoundingClientRect(), dpr = self.q === 2 ? Math.min(2, window.devicePixelRatio || 1) : self.q === 1 ? 1 : 0.7; self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.width * H / W * dpr); self.scale = self.cv.width / W; };
   window.addEventListener("resize", this.resize); this.resize();
   this.iv = setInterval(function () { self.sendInput(); }, 100);           // reenvío periódico por si se pierde un paquete
-  var loop = function () { if (self.dead) return; self.draw(); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+  var loop = function () { if (self.dead) return; self.raf = requestAnimationFrame(loop); try { self.draw(); } catch (e) { if (!self.drawErr) { self.drawErr = 1; console.error("[dibujo]", e); } } }; this.raf = requestAnimationFrame(loop);   // un error de dibujo nunca congela el juego
 }
 View.prototype.setBit = function (bit, on) { if (bit === 4 && on && !(this.bits & 4)) this.jc = (this.jc + 1) % 1000; var nb = on ? (this.bits | bit) : (this.bits & ~bit); if (nb !== this.bits) { this.bits = nb; this.sendInput(); } };
 View.prototype.pause = function () { this.bits = 0; this.sendInput(); [].forEach.call(this.stage.querySelectorAll(".cz-b.on"), function (b) { b.classList.remove("on"); }); };
@@ -360,6 +373,7 @@ View.prototype.sendInput = function () { if (this.my < 0) return; this.api.act({
 View.prototype.recv = function (d) {
   if (!d || d.k !== "s") return; var t = performance.now();
   if (this.last && d.n < this.last.n && !d.full) return;           // paquete viejo (canal sin orden)
+  if (d.sz && (d.sz !== SZ || this.sz !== d.sz)) { setField(d.sz); this.sz = d.sz; this.stage.style.aspectRatio = W + "/" + H; this.bg = null; this.resize(); }
   this.buf.push({ t: t, s: d }); while (this.buf.length > 12) this.buf.shift();
   var prev = this.last; this.last = d; root.__czLast = d; this.events(d, prev);
   if (d.over && !this.ov) this.final(d);
@@ -371,7 +385,7 @@ View.prototype.events = function (d, prev) {
     if (e[0] <= self.evSeen) return; self.evSeen = e[0];
     if (!prev) return;                                               // no repetir sonidos viejos al entrar
     if (e[1] === "kick" || e[1] === "kickhard") api.sfx("hit"); else if (e[1] === "kickup") api.sfx("miss"); else if (e[1] === "head") api.sfx("place"); else if (e[1] === "bounce") api.sfx("tick"); else if (e[1] === "whistle") api.sfx("bell");
-    else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; self.net = self.net || [0, 0]; self.net[e[2] === 0 ? 1 : 0] = 1; self.cheer = performance.now() / 1000 + 2.2; if (!rm) for (var i = 0; i < 70; i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
+    else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; self.net = self.net || [0, 0]; self.net[e[2] === 0 ? 1 : 0] = 1; self.cheer = performance.now() / 1000 + 2.2; if (!rm) for (var i = 0; i < (self.q === 0 ? 20 : 70); i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
   });
   var m = this.msg, show = function (big, small) { m.innerHTML = ""; m.appendChild(api.el("b", null, big)); if (small) m.appendChild(api.el("span", null, small)); m.classList.remove("on-hidden"); };
   if (d.paused) show("Pausa", "@" + d.paused + " se desconectó. Esperando que vuelva…");
@@ -442,8 +456,15 @@ View.prototype.goal = function (ctx, side, bulge) {
   var vx = side ? W - GOAL_W : GOAL_W - 8, vg = ctx.createLinearGradient(vx, 0, vx + 8, 0); vg.addColorStop(0, "#ffffff"); vg.addColorStop(1, "#94a3b8"); ctx.fillStyle = vg; ctx.fillRect(vx, BAR_Y, 8, GROUND - BAR_Y + 4);
   ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(x0, BAR_Y + BAR_H, GOAL_W, 3);
 };
+/* si la compu no da abasto, baja la calidad sola (menos resolución y menos efectos) y lo recuerda para la próxima */
+View.prototype.perf = function () {
+  var t = performance.now(), dt = this.lt ? t - this.lt : 16; this.lt = t; if (dt > 250 || document.hidden) return;   // pestaña escondida o pausa larga: no cuenta
+  this.ema = this.ema ? this.ema * 0.95 + dt * 0.05 : dt; this.nf = (this.nf || 0) + 1;
+  if (this.nf > 90 && this.ema > 24 && this.q > 0) { this.q--; this.nf = 0; this.ema = 16; this.bg = null; try { localStorage.setItem("cz_q", String(this.q)); } catch (e) {} this.resize(); }
+  else if (this.nf > 600 && this.ema < 14 && this.q < 2) { this.nf = 0; try { localStorage.removeItem("cz_q"); } catch (e) {} }   // anda sobrada: la próxima arranca en alta
+};
 View.prototype.draw = function () {
-  var ctx = this.ctx, sc = this.scale || 1, st = this.state(), self = this; if (!ctx) return;
+  var ctx = this.ctx, sc = this.scale || 1, st = this.state(), self = this; if (!ctx) return; this.perf(); var lo = this.q === 0, mid = this.q < 2;
   ctx.setTransform(sc, 0, 0, sc, 0, 0);
   if (this.shake > 0) { ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake); this.shake *= 0.88; if (this.shake < 0.5) this.shake = 0; }
   if (!this.bg || this.bgK !== sc) { this.bgK = sc; this.bg = this.stadium(Math.min(2, sc * (window.devicePixelRatio > 1 ? 1 : 1))); }
@@ -451,7 +472,7 @@ View.prototype.draw = function () {
   ctx.drawImage(this.bg, 0, -cheer * 0.6, W, H);                                    // en el gol la tribuna salta
   // carteles LED que pasan
   var ledY = 330; ctx.fillStyle = "#020617"; ctx.fillRect(0, ledY, W, 26); ctx.save(); ctx.beginPath(); ctx.rect(0, ledY, W, 26); ctx.clip();
-  var off = (now * 70) % 640; ctx.font = "900 16px Arial,sans-serif"; ctx.textBaseline = "middle";
+  var off = lo ? 120 : (now * 70) % 640; ctx.font = "900 16px Arial,sans-serif"; ctx.textBaseline = "middle";
   for (var lx = -off; lx < W + 640; lx += 640) { ctx.fillStyle = "#38bdf8"; ctx.fillText("JUEGOS SORT", lx + 20, ledY + 13); ctx.fillStyle = "#fde047"; ctx.fillText("★ CABEZAZO ★", lx + 200, ledY + 13); ctx.fillStyle = "#f472b6"; ctx.fillText("¡JUGÁ CON TUS AMIGOS!", lx + 390, ledY + 13); }
   ctx.restore(); ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.fillRect(0, ledY, W, 2);
   var bulge = this.net || [0, 0]; this.goal(ctx, 0, bulge[0] || 0); this.goal(ctx, 1, bulge[1] || 0); if (this.net) this.net = this.net.map(function (v) { return v * 0.93; });
@@ -460,7 +481,7 @@ View.prototype.draw = function () {
     // pelota con estela, sombra y giro
     var b = st.b, bx = b[0], by = b[1]; this.trail = this.trail || []; this.trail.push([bx, by]); if (this.trail.length > 8) this.trail.shift();
     var tl = this.trail, spd = tl.length > 1 ? Math.hypot(bx - tl[tl.length - 2][0], by - tl[tl.length - 2][1]) : 0;
-    if (spd > 9 && !this.api.rm) for (var q = 0; q < tl.length - 1; q++) { ctx.fillStyle = "rgba(255,255,255," + (q / tl.length * 0.28) + ")"; ctx.beginPath(); ctx.arc(tl[q][0], tl[q][1], BALL_R * (0.5 + q / tl.length * 0.5), 0, 7); ctx.fill(); }
+    if (spd > 9 && !this.api.rm && !mid) for (var q = 0; q < tl.length - 1; q++) { ctx.fillStyle = "rgba(255,255,255," + (q / tl.length * 0.28) + ")"; ctx.beginPath(); ctx.arc(tl[q][0], tl[q][1], BALL_R * (0.5 + q / tl.length * 0.5), 0, 7); ctx.fill(); }
     var hgt = GROUND - by; ctx.fillStyle = "rgba(0,0,0," + Math.max(0.08, 0.3 - hgt / 1200) + ")"; ctx.beginPath(); ctx.ellipse(bx, GROUND + 4, BALL_R * Math.max(0.35, 1 - hgt / 520), 5, 0, 0, 7); ctx.fill();
     ctx.save(); ctx.translate(bx, by); ctx.rotate(b[2]);
     if (BALL_IMG.complete && BALL_IMG.naturalWidth) ctx.drawImage(BALL_IMG, -BALL_R - 1, -BALL_R - 1, BALL_R * 2 + 2, BALL_R * 2 + 2);

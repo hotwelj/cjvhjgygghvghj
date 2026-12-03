@@ -99,7 +99,7 @@ Bot.prototype.heatOf = function (g) { var A = root.Aprende, H = A && A.heatGet(g
 Bot.prototype.fleet = function () {
   var T = this.dif === "facil" ? null : this.heatOf("naval_tiro_x"), T1 = this.dif === "facil" ? null : this.heatOf("naval_tiro");
   if (!T && !T1) return randomFleet();
-  var best = null, bs = 1e9, tries = this.dif === "dificil" ? 60 : 20;      // de varias flotas al azar, la que más esquiva tus primeros tiros
+  var best = null, bs = 1e9, tries = this.dif === "dificil" ? 60 : 6;      // de varias flotas al azar, la que más esquiva tus primeros tiros
   for (var k = 0; k < tries; k++) { var f = randomFleet(), sc = 0; f.forEach(function (s) { cellsOf(s).forEach(function (c) { sc += (T ? T[c] : 0) + (T1 ? T1[c] * 2 : 0); }); }); sc += Math.random() * 0.8; if (sc < bs) { bs = sc; best = f; } }
   return best;
 };
@@ -137,7 +137,7 @@ Bot.prototype.recv = function (d) {
   }
   if (!cand.length) { for (i = 0; i < N * N; i++) { r = Math.floor(i / N); c = i % N; if ((r + c) % 2 === 0 && free(r, c)) cand.push(i); }
     var HN = this.dif === "normal" && this.heatOf("naval_flota");          // normal: casi siempre arranca por tus zonas preferidas
-    if (HN && cand.length && Math.random() < 0.7) { cand.sort(function (a, b) { return HN[b] - HN[a]; }); cand = cand.slice(0, Math.max(3, Math.ceil(cand.length / 6))); } }
+    if (HN && cand.length && Math.random() < 0.4) { cand.sort(function (a, b) { return HN[b] - HN[a]; }); cand = cand.slice(0, Math.max(3, Math.ceil(cand.length / 6))); } }
   if (!cand.length) { for (i = 0; i < N * N; i++) if (free(Math.floor(i / N), i % N)) cand.push(i); }
   if (!cand.length) for (i = 0; i < N * N; i++) if (!sh[i]) cand.push(i);
   if (cand.length) api.act({ k: "shot", i: cand[Math.floor(Math.random() * cand.length)] });
@@ -150,7 +150,7 @@ function Sea(g, opts) {
   this.ctx = this.cv.getContext("2d"); this.rm = root.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   var fit = function () { var r = g.getBoundingClientRect(), dpr = Math.min(2, root.devicePixelRatio || 1); if (!r.width) return; self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.height * dpr); self.w = r.width; self.h = r.height; self.dpr = dpr; };
   this.ro = root.ResizeObserver ? new ResizeObserver(fit) : null; if (this.ro) this.ro.observe(g); fit();
-  var loop = function (t) { if (self.dead) return; if (!document.hidden && self.g.offsetParent) self.draw(t / 1000); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+  var loop = function (t) { if (self.dead) return; if (!document.hidden && self.g.offsetParent) { try { self.draw(t / 1000); } catch (e) { if (!self.drawErr) { self.drawErr = 1; console.error("[dibujo]", e); } } } self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
 }
 Sea.prototype.set = function (ships, shots, reveal) { this.ships = ships || []; this.shots = shots || []; this.reveal = reveal || []; };
 Sea.prototype.boom = function (i, kind) { if (!this.rm) this.fx.push({ i: i, k: kind, t0: performance.now() / 1000 }); };

@@ -553,7 +553,7 @@ function View(rootEl, api) {
   window.addEventListener("resize", this.resize); this.resize();
   load3D(function (ok) { if (!ok || self.dead) return; try { self.r3 = new R3D(self, self.stage); self.stage.classList.add("is3d"); self.resize(); } catch (e) { self.r3 = null; } });   // si hay WebGL, la pista se ve en 3D
   this.iv = setInterval(function () { self.send(); }, 100);
-  var loop = function () { if (self.dead) return; self.draw(); self.raf = requestAnimationFrame(loop); }; this.raf = requestAnimationFrame(loop);
+  var loop = function () { if (self.dead) return; self.raf = requestAnimationFrame(loop); try { self.draw(); } catch (e) { if (!self.drawErr) { self.drawErr = 1; console.error("[dibujo]", e); } } }; this.raf = requestAnimationFrame(loop);   // un error de dibujo nunca congela el juego
 }
 View.prototype.setBit = function (b, on) { var nb = on ? this.bits | b : this.bits & ~b; if (nb !== this.bits) { this.bits = nb; this.send(); } };
 View.prototype.jump = function (down) { if (down) { this.jc = (this.jc + 1) % 1000; this.bits |= 4; } else this.bits &= ~4; this.send(); };
