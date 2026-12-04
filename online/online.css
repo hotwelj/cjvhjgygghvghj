@@ -1342,3 +1342,53 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 .on-t-st{font-size:18px;font-weight:900}.on-t-p.ok .on-t-st{color:#16a34a}
 .on-t-res{font-weight:900;margin:10px 0 6px;font-size:15px}
 .on-btn.gold{background:linear-gradient(180deg,#fbbf24,#d97706);color:#1c1300}
+/* ── Truco 2 contra 2: mesa más ordenada (cada uno debajo de su personaje, cartas jugadas en cruz, globos que no se cortan) ── */
+.tr-scene.n4{max-width:860px;margin-left:auto;margin-right:auto}
+.tr-scene.n4 .tr-chars .pj-vivo.p-l{left:7%;top:10px}
+.tr-scene.n4 .tr-chars .pj-vivo.p-r{right:7%;top:10px}
+.tr-scene .tr-table.n4 .tr-seat.p-t{top:8px}
+.tr-scene .tr-table.n4 .tr-seat.p-l{left:7%;top:8px;align-items:center}
+.tr-scene .tr-table.n4 .tr-seat.p-r{right:7%;top:8px;align-items:center}
+.tr-scene .tr-table.n4 .tr-seat.p-b{left:50%;bottom:8px;transform:translateX(-50%)}
+.tr-scene .tr-table.n4 .tr-played.p-t{top:70px;left:50%;transform:translateX(-50%)}
+.tr-scene .tr-table.n4 .tr-played.p-l{left:22%;top:38%;transform:none}
+.tr-scene .tr-table.n4 .tr-played.p-r{right:22%;top:38%;transform:none}
+.tr-scene .tr-table.n4 .tr-played.p-b{bottom:52px;left:50%;transform:translateX(-50%)}
+/* los globos de los de enfrente y los costados salen hacia adentro de la mesa (antes se cortaban arriba) */
+.tr-scene.n4 .tr-seat.p-t .tr-bub,.tr-scene.n4 .tr-seat.p-l .tr-bub,.tr-scene.n4 .tr-seat.p-r .tr-bub{bottom:auto;top:calc(100% + 10px);left:50%;right:auto;transform:translateX(-50%)}
+.tr-scene.n4 .tr-seat.p-l .tr-bub{left:0;transform:none}.tr-scene.n4 .tr-seat.p-r .tr-bub{left:auto;right:0;transform:none}
+.tr-scene.n4 .tr-seat:not(.p-b) .tr-say::after{bottom:auto;top:-7px;border:7px solid transparent;border-top:0;border-bottom-color:#fff}
+.tr-scene.n4 .tr-seat.p-l .tr-say::after{left:22px;margin-left:0}.tr-scene.n4 .tr-seat.p-r .tr-say::after{left:auto;right:22px;margin-left:0}
+.tr-scene .tr-say{max-width:min(240px,42vw)}
+@media (max-width:640px){
+ .tr-scene.n4 .tr-chars .pj-vivo.p-l{left:3%}.tr-scene.n4 .tr-chars .pj-vivo.p-r{right:3%}
+ .tr-scene .tr-table.n4 .tr-seat.p-l{left:3%}.tr-scene .tr-table.n4 .tr-seat.p-r{right:3%}
+ .tr-scene .tr-table.n4 .tr-played.p-l{left:6%;top:40%}.tr-scene .tr-table.n4 .tr-played.p-r{right:6%;top:40%}
+ .tr-scene .tr-table.n4 .tr-played.p-t{top:66px}
+}
+@media (max-width:640px){
+ .tr-scene .tr-table.n4 .tr-seat.p-l,.tr-scene .tr-table.n4 .tr-seat.p-r{top:30%}
+ .tr-scene .tr-table.n4 .tr-seat.p-l{align-items:flex-start}.tr-scene .tr-table.n4 .tr-seat.p-r{align-items:flex-end}
+ .tr-scene .tr-table.n4 .tr-seat .tr-who .nm{max-width:84px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .tr-scene .tr-table.n4 .tr-played.p-l,.tr-scene .tr-table.n4 .tr-played.p-r{top:56%}
+}
+/* ── Señas más expresivas: la cara se agranda, el gesto se exagera y aparece un cartelito con lo que hizo ── */
+.pj-vivo.sena svg{animation:pjSena .9s ease-in-out 3}
+@keyframes pjSena{0%,100%{transform:scale(1)}50%{transform:scale(1.12) rotate(-2deg)}}
+.pj-vivo.s-1e .pj-cejas{transform:translateY(-11px)}
+.pj-vivo.s-7e .pj-boca{transform:translateX(9px) rotate(-24deg)}
+.pj-vivo.s-7o .pj-boca{transform:translateX(-9px) rotate(24deg)}
+.pj-vivo.s-3 .pj-boca{transform:scaleY(-1) translateY(-3px)}
+.pj-gesto{position:absolute;left:50%;top:-8px;transform:translateX(-50%);white-space:nowrap;background:#111827;color:#fde047;font:800 12px/1.2 system-ui,sans-serif;padding:5px 9px;border-radius:999px;box-shadow:0 6px 16px rgba(0,0,0,.45);z-index:9;animation:trSay 2.8s ease forwards}
+/* lo que pensás al ver una seña: nube con la carta */
+.tr-pienso{position:absolute;left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:170px;max-width:220px;padding:10px 14px 12px;border-radius:26px;background:#f8fafc;color:#111827;text-align:center;box-shadow:0 10px 28px rgba(0,0,0,.45);animation:trPienso 3.6s ease forwards;pointer-events:none}
+.tr-pienso::before,.tr-pienso::after{content:"";position:absolute;border-radius:50%;background:#f8fafc;box-shadow:0 4px 10px rgba(0,0,0,.3)}
+.tr-pienso::before{width:16px;height:16px;left:50%;bottom:-12px;margin-left:-8px}.tr-pienso::after{width:9px;height:9px;left:50%;bottom:-24px;margin-left:-4px}
+.tr-pienso.pesca{background:#fff7ed;border:2px solid #fb923c}.tr-pienso.pesca::before,.tr-pienso.pesca::after{background:#fff7ed}
+.tr-pienso small{font:700 11px/1.2 system-ui,sans-serif;opacity:.75}.tr-pienso b{font:900 15px/1.1 system-ui,sans-serif}.tr-pienso em{font:600 12px/1.2 system-ui,sans-serif;opacity:.8}
+.tr-pienso img{width:52px;height:auto;border-radius:6px;box-shadow:0 3px 8px rgba(0,0,0,.35);transform:rotate(-4deg)}
+.tr-pienso-ic{font-size:34px;line-height:1}
+@keyframes trPienso{0%{opacity:0;transform:translateX(-50%) translateY(8px) scale(.8)}10%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}85%{opacity:1}100%{opacity:0}}
+.tr-charla button:disabled{opacity:.45;cursor:not-allowed}
+@media (prefers-reduced-motion:reduce){.pj-vivo.sena svg,.tr-pienso,.pj-gesto{animation:none}}
+.tr-scene .tr-say{width:max-content;min-width:120px}

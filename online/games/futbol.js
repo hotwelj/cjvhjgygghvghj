@@ -337,6 +337,7 @@ if (typeof module !== "undefined" && module.exports) { module.exports = { core: 
 /* ═════════ Vista ═════════ */
 var TEAM = [{ n: "Rojo", c: "#E56E56", d: "#7f1d1d", l: "#fca5a5" }, { n: "Azul", c: "#5689E5", d: "#1e3a8a", l: "#93c5fd" }];
 function View(rootEl, api) {
+  if (window.Hinchada) Hinchada.start();   // ruido de cancha de fondo
   var el = api.el, self = this; this.api = api; this.my = api.seats.indexOf(api.me); this.bits = 0; this.kc = 0; this.buf = []; this.last = null; this.ov = null; this.evSeen = 0;
   this.parts = []; this.rings = []; this.shake = 0; this.net = [0, 0, 0, 0]; this.trail = [];
   var w = el("div", "g-wrap pz"); var stage = el("div", "pz-stage");
@@ -394,6 +395,8 @@ View.prototype.recv = function (d) {
   if (!d.over && this.ov) { this.ov.remove(); this.ov = null; }
 };
 function relato(self, d, e) {   // el relator (voces grabadas): gol, en contra, palo, arranque, gol de oro y final
+  var H = window.Hinchada;
+  if (H) { if (e[1] === "goal") H.gol(); else if (e[1] === "whistle" && d.over) H.fin(); }   // la hinchada estalla en cada gol y se apaga al final
   var L = window.Locutor; if (!L) return;
   if (e[1] === "goal") L.decir(d.own ? "encontra" : "gol", 3);
   else if (e[1] === "post") L.decir("palo", 1);
@@ -486,6 +489,6 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; api.sfx(w === -1 ? "tick" : won ? "win" : "lose");
 };
-View.prototype.destroy = function () { this.dead = true; cancelAnimationFrame(this.raf); clearInterval(this.iv); document.removeEventListener("keydown", this.onKey); document.removeEventListener("keyup", this.onKey); window.removeEventListener("blur", this.onBlur); window.removeEventListener("resize", this.resize); if (LIVE && this.api.isHost) LIVE = null; };
+View.prototype.destroy = function () { if (window.Hinchada) Hinchada.stop(); this.dead = true; cancelAnimationFrame(this.raf); clearInterval(this.iv); document.removeEventListener("keydown", this.onKey); document.removeEventListener("keyup", this.onKey); window.removeEventListener("blur", this.onBlur); window.removeEventListener("resize", this.resize); if (LIVE && this.api.isHost) LIVE = null; };
 root.OnlineGames.register("futbol", { Host: Host, View: View });
 })(typeof window !== "undefined" ? window : globalThis);

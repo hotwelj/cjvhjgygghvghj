@@ -330,7 +330,13 @@ function cleanup() {
   try { sessionStorage.removeItem("js_online_room"); } catch (e) {}
   $("banner").classList.add("on-hidden"); show("home");
 }
-function leaveRoom() { setPaused(false, true); $("bar-pause").classList.add("on-hidden"); var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); setTimeout(loadRooms, 300); }
+/* si te vas a la mitad de un partido del torneo, cuenta como perdido (una vida menos) */
+function torneoAbandono() {
+  if (torneoJugando == null) return; var k = torneoJugando, t = tEstado(); torneoJugando = null;
+  if (k !== t.i || t.vidas <= 0) return; t.vidas = Math.max(0, t.vidas - 1); tGuardar(t);
+  toast(t.vidas > 0 ? "💔 Abandonaste el partido del torneo: perdiste una vida (te quedan " + t.vidas + ")." : "💔 Abandonaste y te quedaste sin vidas: el torneo termina acá.");
+}
+function leaveRoom() { torneoAbandono(); setPaused(false, true); $("bar-pause").classList.add("on-hidden"); var r = room; room = null; if (r) { try { r.leave(); } catch (e) {} } stopGame(); try { sessionStorage.removeItem("js_online_room"); } catch (e) {} $("banner").classList.add("on-hidden"); show("home"); setTimeout(loadRooms, 300); }
 
 /* ───────── Lobby ───────── */
 function optSummary(r) {
@@ -416,7 +422,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "19"; }
+function ONV() { return window.ONLINE_V || "21"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -559,21 +565,23 @@ function openTorneo() {
   });
 }
 function jugarTorneo(k) {
-  var X = TORNEO[k], c = byId(X.juego); if (!c) return;
+  var X = TORNEO[k], c = byId(X.juego), t = tEstado(); if (!c || t.vidas <= 0 || k !== t.i) { openTorneo(); return; }
   var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; }); for (var key in X.opts) opts[key] = X.opts[key]; opts.rival = X.rival;
-  torneoJugando = k; startLocal(c, opts);
-  var P = window.Personajes, pj = P && P.get(X.rival); toast((X.final ? "🏆 Final del torneo: " : "Torneo · partido " + (k + 1) + ": ") + c.name + " contra " + (pj ? pj.nombre : X.rival));
+  torneoJugando = null; startLocal(c, opts); torneoJugando = k;   // se marca después de arrancar, así no cuenta como abandono del partido anterior
+  var P = window.Personajes, pj = P && P.get(X.rival); toast((X.final ? "🏆 Final del torneo: " : "Torneo · partido " + (k + 1) + ": ") + c.name + " contra " + (pj ? pj.nombre : X.rival) + " · " + corazones(tEstado().vidas));
   if (window.Locutor) Locutor.decir(X.final ? "tor_final" : k === 0 ? "tor_inicio" : "tor_partido", 2);   // el relator presenta el partido
 }
 /* el cartel de fin de partido dice si ganaste: se anota en el torneo y aparece el botón para volver */
-function torneoFin(ov, gano) {
-  if (torneoJugando == null) return; var k = torneoJugando, t = tEstado(); torneoJugando = null; if (k !== t.i) return;
-  var box = ov.querySelector(".box") || ov, msg = el("p", "on-t-res");
-  if (gano) { t.res[k] = 1; t.i++; if (t.i >= TORNEO.length) { t.camp = (t.camp || 0) + 1; msg.textContent = "🏆 ¡CAMPEÓN DEL TORNEO!"; } else msg.textContent = "✓ ¡Pasaste al siguiente partido del torneo!"; }
-  else { t.vidas--; msg.textContent = t.vidas > 0 ? "💔 Perdiste una vida en el torneo (te quedan " + t.vidas + ")." : "💔 Te quedaste sin vidas: el torneo termina acá."; }
+function corazones(n) { var s = ""; for (var i = 0; i < 3; i++) s += i < n ? "❤️" : "🖤"; return s; }
+function torneoFin(ov, res) {
+  if (torneoJugando == null) return; var k = torneoJugando, t = tEstado(); torneoJugando = null; if (k !== t.i || t.vidas <= 0) return;
+  var gano = res === "gano", box = ov.querySelector(".box, .g-over-b") || ov, msg = el("p", "on-t-res");
+  if (gano) { t.res[k] = 1; t.i++; if (t.i >= TORNEO.length) { t.camp = (t.camp || 0) + 1; msg.textContent = "🏆 ¡CAMPEÓN DEL TORNEO!"; } else msg.textContent = "✓ ¡Pasaste al siguiente partido del torneo! " + corazones(t.vidas); }
+  else if (res === "empate") msg.textContent = "🤝 Empate: no perdés vida, pero hay que volver a jugarlo. " + corazones(t.vidas);
+  else { t.vidas = Math.max(0, t.vidas - 1); msg.textContent = t.vidas > 0 ? "💔 Perdiste una vida en el torneo. Te quedan " + t.vidas + " " + corazones(t.vidas) : "💔 Te quedaste sin vidas: el torneo termina acá. " + corazones(0); }
   tGuardar(t);
   // el relator canta el resultado y después el rival dice lo suyo (con su voz)
-  if (window.Locutor) Locutor.decir(gano ? (t.i >= TORNEO.length ? "tor_campeon" : "tor_pasa") : (t.vidas > 0 ? "tor_vida" : "tor_fuera"), 3);
+  if (window.Locutor && res !== "empate") Locutor.decir(gano ? (t.i >= TORNEO.length ? "tor_campeon" : "tor_pasa") : (t.vidas > 0 ? "tor_vida" : "tor_fuera"), 3);
   var P = window.Personajes, riv = TORNEO[k].rival; if (P && P.get(riv)) setTimeout(function () { var f = P.frase(riv, gano ? "lose" : "win"); if (f) P.hablar(riv, f); }, 3600);
   var b = el("button", "on-btn gold", "🏆 Volver al torneo"); b.type = "button"; b.onclick = function () { leaveRoom(); show("home"); openTorneo(); };
   box.appendChild(msg); box.appendChild(b); setTimeout(function () { b.focus(); }, 50);
@@ -581,8 +589,9 @@ function torneoFin(ov, gano) {
 function watchWins() {
   var root = $("on-gameroot"); if (!root || !window.MutationObserver) return;
   new MutationObserver(function (ms) { ms.forEach(function (m) { [].forEach.call(m.addedNodes, function (n) { if (n.nodeType !== 1) return; var ov = n.classList && n.classList.contains("g-over") ? n : n.querySelector && n.querySelector(".g-over"); if (!ov) return;
-    var h = ov.querySelector("h3"), gano = !!(h && /gan(aste|amos|aron)|¡ganaron vos|primero/i.test(h.textContent) && !/^gan[oó] /i.test(h.textContent)); if (gano) confetti(ov);
-    if (torneoJugando != null && room && room.local) torneoFin(ov, gano); }); }); }).observe(root, { childList: true, subtree: true });
+    var h = ov.querySelector("h3"), ht = h ? h.textContent : "", gano = !!(/gan(aste|amos|aron)|¡ganaron vos|primero/i.test(ht) && !/^gan[oó] /i.test(ht)); if (gano) confetti(ov);
+    var res = gano ? "gano" : /empate/i.test(ht) ? "empate" : "perdio";
+    if (torneoJugando != null && room && room.local) torneoFin(ov, res); }); }); }).observe(root, { childList: true, subtree: true });
 }
 function init() {
   watchWins();
@@ -625,7 +634,7 @@ function init() {
   $("bar-leave").onclick = function () {
     modal(function (box, close) {
       box.setAttribute("aria-label", "Salir de la partida"); box.appendChild(el("h3", null, "¿Salir de la partida?"));
-      box.appendChild(el("p", "sub", room && room.solo && game && game.casino ? (game.practice ? "Se termina la partida de práctica." : "Tus fichas quedan guardadas. Si dejaste una mano abierta, la retomás cuando vuelvas.") : room && room.solo ? "Volvés al catálogo (tu récord queda guardado en este navegador)." : room && room.local ? "Se termina la partida contra la compu." : room && room.isHost ? "Sos el host: si salís, la sala se cierra para todos." : "Podés volver a entrar con el mismo código mientras la sala siga abierta."));
+      box.appendChild(el("p", "sub", room && room.solo && game && game.casino ? (game.practice ? "Se termina la partida de práctica." : "Tus fichas quedan guardadas. Si dejaste una mano abierta, la retomás cuando vuelvas.") : room && room.solo ? "Volvés al catálogo (tu récord queda guardado en este navegador)." : room && room.local && torneoJugando != null ? "Es un partido del torneo: si te vas ahora, perdés una vida." : room && room.local ? "Se termina la partida contra la compu." : room && room.isHost ? "Sos el host: si salís, la sala se cierra para todos." : "Podés volver a entrar con el mismo código mientras la sala siga abierta."));
       var row = el("div", "row"), no = el("button", "on-btn ghost", "Quedarme"), ok = el("button", "on-btn red", "Salir"); no.type = ok.type = "button";
       no.onclick = close; ok.onclick = function () { close(); leaveRoom(); }; row.appendChild(no); row.appendChild(ok); box.appendChild(row);
     });
