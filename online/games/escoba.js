@@ -37,7 +37,7 @@ function handScore(piles, escobas) {
 var core = { val: val, combos: combos, bestMove: bestMove, handScore: handScore, deck: deck };
 
 /* ── Host ── */
-function Host(api) { this.api = api; this.seats = api.seats; this.target = api.opts && api.opts.puntos === 21 ? 21 : 15; this.rand = api._rand || rnd; this.pj = root.Personajes ? root.Personajes.asignar(api.seats, api.opts, api.me) : []; }
+function Host(api) { this.api = api; this.seats = api.seats; this.target = api.opts && api.opts.puntos === 21 ? 21 : 15; this.rand = api._rand || rnd; }
 Host.prototype.start = function () { this.score = [0, 0]; this.dealer = this.rand(2); this.over = null; this.hid = 0; this.paused = null; this.newHand(); };
 Host.prototype.newHand = function () {
   var d = deck(), i, j, t; for (i = d.length - 1; i > 0; i--) { j = this.rand(i + 1); t = d[i]; d[i] = d[j]; d[j] = t; }
@@ -52,13 +52,11 @@ Host.prototype.newHand = function () {
 Host.prototype.view = function (seat) {
   var o = 1 - seat;
   return { k: "s", ph: this.ph, hid: this.hid, score: this.score, target: this.target, dealer: this.dealer, turn: this.turn, hand: this.hands[seat], opCount: this.hands[o].length, table: this.table, deckLeft: this.deck.length,
-    piles: [this.piles[0].length, this.piles[1].length], escobas: this.escobas, last: this.last, summary: this.summary, over: this.over, paused: this.paused, pj: this.pj };
+    piles: [this.piles[0].length, this.piles[1].length], escobas: this.escobas, last: this.last, summary: this.summary, over: this.over, paused: this.paused };
 };
 Host.prototype.push = function () { var self = this; this.seats.forEach(function (u, i) { self.api.send(u, self.view(i)); }); };
 Host.prototype.onMsg = function (from, d) {
-  var seat = this.seats.indexOf(from);
-  if (d && d.k === "pj" && seat > -1 && root.Personajes && root.Personajes.get(d.id) && this.pj[seat] !== d.id) { this.pj[seat] = d.id; this.push(); return; }
-  if (seat < 0 || !d || d.k !== "play" || this.ph !== "play" || this.paused || seat !== this.turn) return;
+  var seat = this.seats.indexOf(from); if (seat < 0 || !d || d.k !== "play" || this.ph !== "play" || this.paused || seat !== this.turn) return;
   var h = this.hands[seat], ci = h.indexOf(d.c); if (ci < 0) return;
   var pick = Array.isArray(d.pick) ? d.pick : [], self = this;
   if (pick.some(function (i) { return !Number.isInteger(i) || i < 0 || i >= self.table.length; }) || new Set(pick).size !== pick.length) return;
@@ -126,7 +124,7 @@ function View(root, api) {
   var el = api.el, self = this; this.api = api; this.my = api.seats.indexOf(api.me); this.op = 1 - this.my; this.last = null; this.ov = null; this.selC = null; this.selT = [];
   var w = el("div", "g-wrap es"); w.style.position = "relative";
   var top = el("div", "g-top"); this.pl = api.seats.map(function (u, i) { var c = el("div", "g-player"); c.appendChild(api.avatar(u)); var t = el("div"); t.appendChild(el("div", "nm", "@" + u + (u === api.me ? " (vos)" : ""))); var pt = el("div", "pt"); t.appendChild(pt); c.appendChild(t); c._pt = pt; top.appendChild(c); return c; });
-  this.table = el("div", "es-mesa"); var PJ = window.Personajes;
+  this.table = el("div", "es-mesa");
   this.opRow = el("div", "es-op"); this.mid = el("div", "es-mid"); this.info = el("div", "es-info");
   this.table.appendChild(this.opRow); this.table.appendChild(this.mid); this.table.appendChild(this.info);
   this.banner = el("div", "es-banner on-hidden"); this.table.appendChild(this.banner);
@@ -138,16 +136,9 @@ function View(root, api) {
   this.take.onclick = function () { self.send(); }; this.drop.onclick = function () { if (self.selC) { self.selT = []; self.send(); } };
   this.hint.onclick = function () { self.showHint(); };
   this.sumBox = el("div", "es-sumbox");
-  w.appendChild(top);
-  if (PJ) { this.esc = new PJ.Escena(w, "es-esc"); this.esc.body.appendChild(this.table); } else w.appendChild(this.table);   // tu rival sentado enfrente, con su cara y su voz
-  w.appendChild(this.status); w.appendChild(this.hand); w.appendChild(this.sumEl); w.appendChild(row);
+  w.appendChild(top); w.appendChild(this.table); w.appendChild(this.status); w.appendChild(this.hand); w.appendChild(this.sumEl); w.appendChild(row);
   this.w = w; root.appendChild(w);
 }
-View.prototype.nm = function (s) { var u = this.api.seats[s], d = this.last, PJ = window.Personajes, P = PJ && d && d.pj && PJ.get(d.pj[s]); return /^compu\d*$/.test(u) && P ? P.nombre : "@" + u; };
-View.prototype.dice = function (k, cara, prob) {         // habla el rival (su personaje), a veces
-  var PJ = window.Personajes, d = this.last; if (!PJ || !this.esc || !d || !d.pj || (prob != null && Math.random() > prob)) return;
-  var t = PJ.frase(d.pj[this.op] || PJ.porDefecto(this.api.seats[this.op]), k); if (t) this.esc.decir(this.op, t, cara);
-};
 View.prototype.mine = function () { var d = this.last; return d && d.ph === "play" && d.turn === this.my && !d.paused; };
 View.prototype.send = function () { if (!this.mine() || !this.selC) return; this.api.act({ k: "play", c: this.selC, pick: this.selT.slice() }); this.take.disabled = this.drop.disabled = true; };
 View.prototype.showHint = function () {
@@ -184,26 +175,17 @@ View.prototype.recv = function (d) {
   var api = this.api, el = api.el, self = this;
   if (d && d.k === "bad") { api.toast(d.why); api.sfx("miss"); this.paint(); return; }
   if (!d || d.k !== "s") return; var prev = this.last; this.last = d;
-  var PJ = window.Personajes;
-  if (PJ && this.esc && d.pj) {
-    var mio = PJ.mio(api.me); if (d.pj[this.my] !== mio && !this.sentPj) { this.sentPj = 1; api.act({ k: "pj", id: mio }); }
-    for (var q = 0; q < 2; q++) { var nmE = this.pl[q].querySelector(".nm"); if (nmE) nmE.textContent = this.nm(q) + (q === this.my ? " (vos)" : ""); }
-    this.esc.set([{ seat: this.op, id: d.pj[this.op] || PJ.porDefecto(api.seats[this.op]), nombre: this.nm(this.op) }]); this.esc.turno(d.turn === this.op && d.ph === "play" ? this.op : -1);
-    if (!prev) this.dice("hola", "feliz", 0.8);
-  }
   var changed = !prev || JSON.stringify(prev.table) !== JSON.stringify(d.table) || JSON.stringify(prev.hand) !== JSON.stringify(d.hand) || prev.turn !== d.turn;
   if (changed) { this.selC = null; this.selT = []; }
   // rival
   this.opRow.innerHTML = ""; for (var i = 0; i < d.opCount; i++) { var bk = el("span", "es-bk"); bk.innerHTML = SC.back; this.opRow.appendChild(bk); }
-  this.info.textContent = "Mazo: " + d.deckLeft + " cartas · Reparte " + this.nm(d.dealer);
+  this.info.textContent = "Mazo: " + d.deckLeft + " cartas · Reparte @" + api.seats[d.dealer];
   for (var s = 0; s < 2; s++) { this.pl[s].classList.toggle("turn", d.turn === s && d.ph === "play"); this.pl[s]._pt.textContent = d.score[s] + " / " + d.target + " pts · " + d.piles[s] + " cartas" + (d.escobas[s] ? " · " + d.escobas[s] + " escoba" + (d.escobas[s] > 1 ? "s" : "") : ""); }
   this.paint();
   // último movimiento
   var L = d.last, isNew = L && (!prev || JSON.stringify(prev.last) !== JSON.stringify(L) || prev.hid !== d.hid);
   if (isNew) {
-    var who = L.seat === this.my ? "Vos" : this.nm(L.seat);
-    if (L.seat === this.op) { if (L.escoba || L.deal) { this.dice("escoba", "feliz"); if (this.esc) this.esc.salto(this.op); } else if (L.took) this.dice("levanto", "feliz", 0.35); else if (L.drop) this.dice("tiro", "pensando", 0.15); }
-    else if (L.escoba && this.esc) this.esc.cara(this.op, "enojado", 2400);
+    var who = L.seat === this.my ? "Vos" : "@" + api.seats[L.seat];
     if (L.deal) { api.sys("🧹 La mesa sumaba " + (L.escoba * 15) + ": escoba para " + (L.seat === this.my ? "vos" : "@" + api.seats[L.seat]) + " por repartir"); this.flash("¡Escoba de mano!", 1800); api.sfx("win"); }
     else if (L.drop) { api.sys("🃏 " + who + " tiró el " + SC.name(L.card)); api.sfx("place"); }
     else { api.sys("✋ " + who + " levantó " + L.took.map(SC.name).join(" + ") + " con el " + SC.name(L.card) + (L.escoba ? " — ¡ESCOBA!" : "")); api.sfx(L.escoba ? "win" : "deal"); if (L.escoba) this.flash("¡Escoba!", 1600); }
@@ -211,7 +193,7 @@ View.prototype.recv = function (d) {
   }
   if (d.paused) this.status.textContent = "@" + d.paused + " se desconectó. Esperando que vuelva…";
   else if (d.ph === "between" || d.ph === "over") this.status.textContent = d.ph === "over" ? "Fin de la partida" : "Fin de la mano: contando los puntos…";
-  else this.status.textContent = this.mine() ? "Tu turno" : "Juega " + this.nm(d.turn);
+  else this.status.textContent = this.mine() ? "Tu turno" : "Juega @" + api.seats[d.turn];
   if (this.mine() && (!prev || prev.turn !== d.turn)) api.sfx("turn");
   this.renderSummary(d, prev);
   if (d.over && !this.ov) this.final(d);
@@ -229,13 +211,13 @@ View.prototype.renderSummary = function (d, prev) {
 };
 View.prototype.final = function (d) {
   var api = this.api, el = api.el, ov = el("div", "g-over"), b = el("div", "box"), won = d.over.w === this.my; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", "Fin de la partida");
-  api.sfx(won ? "win" : "lose"); b.appendChild(el("h3", null, won ? "¡Ganaste!" : "Perdiste")); this.dice(won ? "lose" : "win", won ? "enojado" : "feliz");
+  api.sfx(won ? "win" : "lose"); b.appendChild(el("h3", null, won ? "¡Ganaste!" : "Perdiste"));
   b.appendChild(el("p", null, (d.over.forfeit ? "Tu rival se fue. " : "") + "Resultado: @" + api.seats[0] + " " + d.score[0] + " – " + d.score[1] + " @" + api.seats[1]));
   var row = el("div", "row");
   if (api.isHost) { var r = el("button", "on-btn green", "Revancha"), l = el("button", "on-btn ghost", (api.room && api.room.local ? "Salir" : "Volver a la sala")); r.type = l.type = "button"; r.onclick = api.rematch; l.onclick = api.toLobby; row.appendChild(r); row.appendChild(l); }
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov;
 };
-View.prototype.destroy = function () { clearTimeout(this.ft); if (this.esc) this.esc.kill(); };
+View.prototype.destroy = function () { clearTimeout(this.ft); };
 root.OnlineGames.register("escoba", { Host: Host, View: View, Bot: Bot });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -360,7 +360,7 @@ function View(root, api) {
   };
   document.addEventListener("keydown", this.onKey); document.addEventListener("keyup", this.onKey);
   this.onBlur = function () { self.bits = 0; self.sendInput(); }; window.addEventListener("blur", this.onBlur);
-  this.q = 2; try { var qq = localStorage.getItem("cz_q"); if (qq != null) this.q = +qq; } catch (e) {}       // calidad: 2 alta, 1 media, 0 liviana (se ajusta sola)
+  this.q = sinPlaca() ? 1 : 2; try { var qq = localStorage.getItem("cz_q"); if (qq != null) this.q = +qq; } catch (e) {}       // resolución: 2 alta, 1 media, 0 baja (se ajusta sola; los gráficos y efectos son siempre los mismos)
   this.resize = function () { var r = self.stage.getBoundingClientRect(), dpr = self.q === 2 ? Math.min(2, window.devicePixelRatio || 1) : self.q === 1 ? 1 : 0.7; self.cv.width = Math.round(r.width * dpr); self.cv.height = Math.round(r.width * H / W * dpr); self.scale = self.cv.width / W; };
   window.addEventListener("resize", this.resize); this.resize();
   this.iv = setInterval(function () { self.sendInput(); }, 100);           // reenvío periódico por si se pierde un paquete
@@ -385,7 +385,7 @@ View.prototype.events = function (d, prev) {
     if (e[0] <= self.evSeen) return; self.evSeen = e[0];
     if (!prev) return;                                               // no repetir sonidos viejos al entrar
     if (e[1] === "kick" || e[1] === "kickhard") api.sfx("hit"); else if (e[1] === "kickup") api.sfx("miss"); else if (e[1] === "head") api.sfx("place"); else if (e[1] === "bounce") api.sfx("tick"); else if (e[1] === "whistle") api.sfx("bell");
-    else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; self.net = self.net || [0, 0]; self.net[e[2] === 0 ? 1 : 0] = 1; self.cheer = performance.now() / 1000 + 2.2; if (!rm) for (var i = 0; i < (self.q === 0 ? 20 : 70); i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
+    else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; self.net = self.net || [0, 0]; self.net[e[2] === 0 ? 1 : 0] = 1; self.cheer = performance.now() / 1000 + 2.2; if (!rm) for (var i = 0; i < 70; i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
   });
   var m = this.msg, show = function (big, small) { m.innerHTML = ""; m.appendChild(api.el("b", null, big)); if (small) m.appendChild(api.el("span", null, small)); m.classList.remove("on-hidden"); };
   if (d.paused) show("Pausa", "@" + d.paused + " se desconectó. Esperando que vuelva…");
@@ -456,6 +456,12 @@ View.prototype.goal = function (ctx, side, bulge) {
   var vx = side ? W - GOAL_W : GOAL_W - 8, vg = ctx.createLinearGradient(vx, 0, vx + 8, 0); vg.addColorStop(0, "#ffffff"); vg.addColorStop(1, "#94a3b8"); ctx.fillStyle = vg; ctx.fillRect(vx, BAR_Y, 8, GROUND - BAR_Y + 4);
   ctx.fillStyle = "rgba(0,0,0,.25)"; ctx.fillRect(x0, BAR_Y + BAR_H, GOAL_W, 3);
 };
+/* ¿la compu no tiene placa de video? (el navegador dibuja con el procesador) */
+function sinPlaca() {
+  try { var c = document.createElement("canvas"), g = c.getContext("webgl") || c.getContext("experimental-webgl"); if (!g) return true;
+    var x = g.getExtension("WEBGL_debug_renderer_info"), r = x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : ""; var lose = g.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext();
+    return /swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(r || ""); } catch (e) { return false; }
+}
 /* si la compu no da abasto, baja la calidad sola (menos resolución y menos efectos) y lo recuerda para la próxima */
 View.prototype.perf = function () {
   var t = performance.now(), dt = this.lt ? t - this.lt : 16; this.lt = t; if (dt > 250 || document.hidden) return;   // pestaña escondida o pausa larga: no cuenta
@@ -464,7 +470,7 @@ View.prototype.perf = function () {
   else if (this.nf > 600 && this.ema < 14 && this.q < 2) { this.nf = 0; try { localStorage.removeItem("cz_q"); } catch (e) {} }   // anda sobrada: la próxima arranca en alta
 };
 View.prototype.draw = function () {
-  var ctx = this.ctx, sc = this.scale || 1, st = this.state(), self = this; if (!ctx) return; this.perf(); var lo = this.q === 0, mid = this.q < 2;
+  var ctx = this.ctx, sc = this.scale || 1, st = this.state(), self = this; if (!ctx) return; this.perf();
   ctx.setTransform(sc, 0, 0, sc, 0, 0);
   if (this.shake > 0) { ctx.translate((Math.random() - 0.5) * this.shake, (Math.random() - 0.5) * this.shake); this.shake *= 0.88; if (this.shake < 0.5) this.shake = 0; }
   if (!this.bg || this.bgK !== sc) { this.bgK = sc; this.bg = this.stadium(Math.min(2, sc * (window.devicePixelRatio > 1 ? 1 : 1))); }
@@ -472,16 +478,20 @@ View.prototype.draw = function () {
   ctx.drawImage(this.bg, 0, -cheer * 0.6, W, H);                                    // en el gol la tribuna salta
   // carteles LED que pasan
   var ledY = 330; ctx.fillStyle = "#020617"; ctx.fillRect(0, ledY, W, 26); ctx.save(); ctx.beginPath(); ctx.rect(0, ledY, W, 26); ctx.clip();
-  var off = lo ? 120 : (now * 70) % 640; ctx.font = "900 16px Arial,sans-serif"; ctx.textBaseline = "middle";
+  var off = (now * 70) % 640; ctx.font = "900 16px Arial,sans-serif"; ctx.textBaseline = "middle";
   for (var lx = -off; lx < W + 640; lx += 640) { ctx.fillStyle = "#38bdf8"; ctx.fillText("JUEGOS SORT", lx + 20, ledY + 13); ctx.fillStyle = "#fde047"; ctx.fillText("★ CABEZAZO ★", lx + 200, ledY + 13); ctx.fillStyle = "#f472b6"; ctx.fillText("¡JUGÁ CON TUS AMIGOS!", lx + 390, ledY + 13); }
   ctx.restore(); ctx.fillStyle = "rgba(255,255,255,.1)"; ctx.fillRect(0, ledY, W, 2);
-  var bulge = this.net || [0, 0]; this.goal(ctx, 0, bulge[0] || 0); this.goal(ctx, 1, bulge[1] || 0); if (this.net) this.net = this.net.map(function (v) { return v * 0.93; });
+  var bulge = this.net || [0, 0];
+  if ((bulge[0] || 0) < 0.02 && (bulge[1] || 0) < 0.02) {              // arcos quietos: se dibujan una vez y se reusan
+    if (!this.gc || this.gcK !== sc + ":" + W) { this.gcK = sc + ":" + W; var gcv = document.createElement("canvas"); gcv.width = Math.ceil(W * sc); gcv.height = Math.ceil(H * sc); var gx = gcv.getContext("2d"); gx.scale(sc, sc); this.goal(gx, 0, 0); this.goal(gx, 1, 0); this.gc = gcv; }
+    ctx.drawImage(this.gc, 0, 0, W, H);
+  } else { this.goal(ctx, 0, bulge[0] || 0); this.goal(ctx, 1, bulge[1] || 0); } if (this.net) this.net = this.net.map(function (v) { return v * 0.93; });
   if (st) {
     this.pvx = this.pvx || []; st.p.forEach(function (p, i) { var px = self.pvx[i]; self.pvx[i] = { x: p[0], v: px ? (p[0] - px.x) * 60 * 0.3 + px.v * 0.7 : 0 }; self.player(ctx, p, i, st.b, self.pvx[i].v); });
     // pelota con estela, sombra y giro
     var b = st.b, bx = b[0], by = b[1]; this.trail = this.trail || []; this.trail.push([bx, by]); if (this.trail.length > 8) this.trail.shift();
     var tl = this.trail, spd = tl.length > 1 ? Math.hypot(bx - tl[tl.length - 2][0], by - tl[tl.length - 2][1]) : 0;
-    if (spd > 9 && !this.api.rm && !mid) for (var q = 0; q < tl.length - 1; q++) { ctx.fillStyle = "rgba(255,255,255," + (q / tl.length * 0.28) + ")"; ctx.beginPath(); ctx.arc(tl[q][0], tl[q][1], BALL_R * (0.5 + q / tl.length * 0.5), 0, 7); ctx.fill(); }
+    if (spd > 9 && !this.api.rm) for (var q = 0; q < tl.length - 1; q++) { ctx.fillStyle = "rgba(255,255,255," + (q / tl.length * 0.28) + ")"; ctx.beginPath(); ctx.arc(tl[q][0], tl[q][1], BALL_R * (0.5 + q / tl.length * 0.5), 0, 7); ctx.fill(); }
     var hgt = GROUND - by; ctx.fillStyle = "rgba(0,0,0," + Math.max(0.08, 0.3 - hgt / 1200) + ")"; ctx.beginPath(); ctx.ellipse(bx, GROUND + 4, BALL_R * Math.max(0.35, 1 - hgt / 520), 5, 0, 0, 7); ctx.fill();
     ctx.save(); ctx.translate(bx, by); ctx.rotate(b[2]);
     if (BALL_IMG.complete && BALL_IMG.naturalWidth) ctx.drawImage(BALL_IMG, -BALL_R - 1, -BALL_R - 1, BALL_R * 2 + 2, BALL_R * 2 + 2);

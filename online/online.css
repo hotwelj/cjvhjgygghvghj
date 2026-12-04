@@ -1306,3 +1306,39 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 @keyframes pwPop{50%{transform:scale(1.1)}}
 .pw-k{box-shadow:0 2px 0 rgba(0,0,0,.15);transition:transform .08s}.pw-k:active{transform:translateY(2px);box-shadow:none}
 @media (prefers-reduced-motion:reduce){.sd-c.wave,.pw-row.win .pw-t{animation:none!important}}
+/* ═════════ Señas del truco (caras de los personajes) ═════════ */
+.pj-vivo[class*=" s-"] svg{transition:transform .25s}
+.pj-vivo.s-1e .pj-cejas{transform:translateY(-6px);transform-box:fill-box}
+.pj-vivo.s-1b .pj-ojos>:nth-child(2),.pj-vivo.s-1b .pj-ojos>:nth-child(4),.pj-vivo.s-1b .pj-ojos>:nth-child(6){transform:scaleY(.08);transform-box:fill-box;transform-origin:center}
+.pj-vivo.s-7e .pj-boca{transform:translateX(5px) rotate(-14deg);transform-box:fill-box;transform-origin:center}
+.pj-vivo.s-7o .pj-boca{transform:translateX(-5px) rotate(14deg);transform-box:fill-box;transform-origin:center}
+.pj-vivo.s-3 .pj-boca{transform:scaleY(-.7) translateY(-2px);transform-box:fill-box;transform-origin:center;stroke:#b91c1c}
+.pj-vivo.s-2 .pj-boca{display:none}.pj-vivo.s-2 .pj-boca2{display:block;transform:scale(.45);transform-box:fill-box;transform-origin:center;fill:#be123c}
+.pj-vivo.s-1f .pj-boca{display:none}.pj-vivo.s-1f .pj-boca2{display:block;transform:scale(1.15,1.4);transform-box:fill-box;transform-origin:center}
+.pj-vivo.s-env svg{transform:rotate(9deg)}
+.pj-vivo.s-flor .pj-cach{transform:scale(1.7);transform-box:fill-box;transform-origin:center}.pj-vivo.s-flor .pj-cach ellipse{opacity:.55}
+.pj-vivo.s-nada .pj-ojos{display:none}.pj-vivo.s-nada .pj-feliz{display:block;transform:scaleY(-1);transform-box:fill-box;transform-origin:center}
+.tr-senas{margin:8px 0}.tr-senas summary{cursor:pointer;font-weight:800;font-size:14px;padding:6px 0}
+.tr-srow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+/* ═════════ Torneo ═════════ */
+.on-tor{display:flex;align-items:center;gap:14px;width:100%;margin:18px 0 6px;padding:14px 18px;border:0;border-radius:18px;cursor:pointer;text-align:left;color:#1c1300;font:inherit;
+  background:linear-gradient(120deg,#fde68a,#f59e0b 55%,#d97706);box-shadow:0 10px 24px rgba(217,119,6,.28),inset 0 -3px 0 rgba(0,0,0,.12);transition:transform .2s cubic-bezier(.34,1.56,.64,1),box-shadow .2s}
+.on-tor:hover{transform:translateY(-2px);box-shadow:0 14px 30px rgba(217,119,6,.36),inset 0 -3px 0 rgba(0,0,0,.12)}
+.on-tor:focus-visible{outline:3px solid #1d4ed8;outline-offset:3px}
+.on-tor-ic{font-size:38px;filter:drop-shadow(0 3px 3px rgba(0,0,0,.2));animation:torIc 3s ease-in-out infinite}
+@keyframes torIc{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg) scale(1.06)}}
+.on-tor-tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.on-tor-tx b{font-size:17px}.on-tor-tx small{font-size:12.5px;opacity:.85}
+.on-tor-caras{display:flex}.on-tor-caras span{width:38px;height:38px;border-radius:50%;background:#fff7e0;border:2px solid #fff;overflow:hidden;margin-left:-10px;box-shadow:0 2px 4px rgba(0,0,0,.15)}
+.on-tor-caras svg{width:44px;height:51px;margin:-1px 0 0 -4px}
+@media (max-width:640px){.on-tor-caras{display:none}.on-tor-ic{font-size:30px}}
+.on-torneo-m{max-width:520px}
+.on-t-vidas{display:flex;align-items:center;gap:4px;margin:-6px 0 10px;font-size:20px}.on-t-vidas em{font-size:12px;font-style:normal;font-weight:800;margin-left:auto;background:#fef3c7;color:#92400e;padding:3px 9px;border-radius:99px}
+.on-t-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.on-t-p{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:14px;border:2px solid var(--border-card);opacity:.6}
+.on-t-p.ok{opacity:1;border-color:#16a34a;background:rgba(22,163,74,.07)}.on-t-p.cur{opacity:1;border-color:#f59e0b;background:rgba(245,158,11,.1);box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+.on-t-p.fin{background-image:linear-gradient(90deg,rgba(220,38,38,.08),transparent)}
+.on-t-cara{width:46px;height:46px;border-radius:50%;overflow:hidden;background:#fde68a;flex-shrink:0}.on-t-cara svg{width:52px;height:60px;margin:-2px 0 0 -3px}
+.on-t-tx{flex:1;min-width:0;display:flex;flex-direction:column}.on-t-tx b{font-size:14px}.on-t-tx small{font-size:12px;color:var(--text-muted)}
+.on-t-st{font-size:18px;font-weight:900}.on-t-p.ok .on-t-st{color:#16a34a}
+.on-t-res{font-weight:900;margin:10px 0 6px;font-size:15px}
+.on-btn.gold{background:linear-gradient(180deg,#fbbf24,#d97706);color:#1c1300}

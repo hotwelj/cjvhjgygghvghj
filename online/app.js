@@ -416,7 +416,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "17"; }
+function ONV() { return window.ONLINE_V || "18"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -515,10 +515,70 @@ function confetti(host) {
     P.forEach(function (p) { p.vy += 0.22; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.a += p.va; g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.globalAlpha = Math.max(0, 1 - Math.max(0, k - 2) / 1); g.fillStyle = p.c; g.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); g.restore(); });
     if (k < 3 && cv.isConnected) requestAnimationFrame(f); else cv.remove(); })(t0);
 }
+/* ───────── Torneo contra la compu: varios juegos, un personaje por partido, hasta el jefe final ───────── */
+var TORNEO = [
+  { juego: "cuatro", rival: "tito", opts: { serie: 1, dif: "normal" }, txt: "Tito no se va nunca: ganale un 4 en línea." },
+  { juego: "naval", rival: "lu", opts: { racha: 0, dif: "normal" }, txt: "Lu jura que sus barcos están en otro lado. Hundilos." },
+  { juego: "cabezazo", rival: "facu", opts: { tiempo: 90, empate: "oro", dif: "normal", cmodo: 2 }, txt: "Facu se agranda con la pelota. Callalo a cabezazos." },
+  { juego: "futbol", rival: "mecha", opts: { tiempo: 0, goles: 3, empate: "oro", power: false, comba: false, mates: 0, rivals: 1, dif: "normal" }, txt: "Mecha va siempre para adelante. El primero a 3 goles gana." },
+  { juego: "escoba", rival: "chola", opts: { puntos: 15, dif: "dificil" }, txt: "La abuela Chola barre la mesa con cara de santa." },
+  { juego: "truco", rival: "cacho", opts: { modo: 2, puntos: 15, flor: 0, dif: "dificil" }, txt: "FINAL: Cacho se cartea. Ganale igual.", final: true }
+];
+var TKEY = "js_torneo1", torneoJugando = null;
+function tEstado() { var t = null; try { t = JSON.parse(localStorage.getItem(TKEY) || "null"); } catch (e) {} return t && t.v === 1 ? t : { v: 1, i: 0, vidas: 3, res: [], camp: (t && t.camp) || 0 }; }
+function tGuardar(t) { try { localStorage.setItem(TKEY, JSON.stringify(t)); } catch (e) {} }
+function pjCara(id, size) { var P = window.Personajes; return P ? P.svg(id, { size: size || 44 }) : ""; }
+function startLocal(c, opts) {
+  var n = c.bots ? c.bots(opts) : c.players(opts)[0] - 1; if (room) leaveRoom();
+  var bn = BOTNAMES.slice(0, Math.max(1, n)); if (c.hostBots) opts.cpu = bn;
+  var r = new Net.LocalRoom(c.id, opts, bn); setRoom(r); r.startGame(opts);
+}
+function openTorneo() {
+  if (!isLogged()) { askLogin("Para jugar el torneo tenés que iniciar sesión."); return; }
+  var t = tEstado(), P = window.Personajes;
+  modal(function (box, close) {
+    box.classList.add("on-torneo-m"); box.setAttribute("aria-label", "Torneo contra la compu");
+    box.appendChild(el("h3", null, "🏆 Torneo de la casa"));
+    var sub = el("p", "sub", "Seis partidos contra los personajes, cada uno en un juego distinto. Tenés 3 vidas: si perdés un partido, lo volvés a jugar."); box.appendChild(sub);
+    var vid = el("div", "on-t-vidas"); vid.setAttribute("aria-label", "Vidas: " + t.vidas); for (var v = 0; v < 3; v++) vid.appendChild(el("span", v < t.vidas ? "on" : "", v < t.vidas ? "❤️" : "🖤")); if (t.camp) vid.appendChild(el("em", null, "Campeón " + t.camp + (t.camp > 1 ? " veces" : " vez"))); box.appendChild(vid);
+    var ol = el("ol", "on-t-lista");
+    TORNEO.forEach(function (x, k) {
+      var c = byId(x.juego), pj = P && P.get(x.rival), li = el("li", "on-t-p" + (k < t.i ? " ok" : k === t.i ? " cur" : "") + (x.final ? " fin" : ""));
+      var cara = el("span", "on-t-cara"); cara.innerHTML = pjCara(x.rival); li.appendChild(cara);
+      var tx = el("div", "on-t-tx"); tx.appendChild(el("b", null, (x.final ? "Final · " : k + 1 + ". ") + (c ? c.name : x.juego) + " contra " + (pj ? pj.nombre : x.rival))); tx.appendChild(el("small", null, x.txt)); li.appendChild(tx);
+      li.appendChild(el("span", "on-t-st", k < t.i ? "✓" : k === t.i ? "▶" : "🔒")); ol.appendChild(li);
+    });
+    box.appendChild(ol);
+    var row = el("div", "row"), again = el("button", "on-btn ghost", "Empezar de nuevo"), go = el("button", "on-btn green"); again.type = go.type = "button";
+    if (t.i >= TORNEO.length) { go.textContent = "Jugar otro torneo"; go.onclick = function () { var n = tEstado(); tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: n.camp }); close(); openTorneo(); }; }
+    else if (t.vidas <= 0) { sub.textContent = "Te quedaste sin vidas. ¡A empezar de nuevo!"; go.textContent = "Empezar de nuevo"; go.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp }); close(); openTorneo(); }; }
+    else { var X = TORNEO[t.i], C = byId(X.juego); go.textContent = "Jugar: " + (C ? C.name : X.juego); go.onclick = function () { close(); jugarTorneo(t.i); }; }
+    again.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp }); close(); openTorneo(); };
+    if (t.i > 0 && t.i < TORNEO.length) row.appendChild(again);
+    var no = el("button", "on-btn ghost", "Cerrar"); no.type = "button"; no.onclick = close; row.appendChild(no); row.appendChild(go); box.appendChild(row);
+  });
+}
+function jugarTorneo(k) {
+  var X = TORNEO[k], c = byId(X.juego); if (!c) return;
+  var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; }); for (var key in X.opts) opts[key] = X.opts[key]; opts.rival = X.rival;
+  torneoJugando = k; startLocal(c, opts);
+  var P = window.Personajes, pj = P && P.get(X.rival); toast((X.final ? "🏆 Final del torneo: " : "Torneo · partido " + (k + 1) + ": ") + c.name + " contra " + (pj ? pj.nombre : X.rival));
+}
+/* el cartel de fin de partido dice si ganaste: se anota en el torneo y aparece el botón para volver */
+function torneoFin(ov, gano) {
+  if (torneoJugando == null) return; var k = torneoJugando, t = tEstado(); torneoJugando = null; if (k !== t.i) return;
+  var box = ov.querySelector(".box") || ov, msg = el("p", "on-t-res");
+  if (gano) { t.res[k] = 1; t.i++; if (t.i >= TORNEO.length) { t.camp = (t.camp || 0) + 1; msg.textContent = "🏆 ¡CAMPEÓN DEL TORNEO!"; } else msg.textContent = "✓ ¡Pasaste al siguiente partido del torneo!"; }
+  else { t.vidas--; msg.textContent = t.vidas > 0 ? "💔 Perdiste una vida en el torneo (te quedan " + t.vidas + ")." : "💔 Te quedaste sin vidas: el torneo termina acá."; }
+  tGuardar(t);
+  var b = el("button", "on-btn gold", "🏆 Volver al torneo"); b.type = "button"; b.onclick = function () { leaveRoom(); show("home"); openTorneo(); };
+  box.appendChild(msg); box.appendChild(b); setTimeout(function () { b.focus(); }, 50);
+}
 function watchWins() {
   var root = $("on-gameroot"); if (!root || !window.MutationObserver) return;
   new MutationObserver(function (ms) { ms.forEach(function (m) { [].forEach.call(m.addedNodes, function (n) { if (n.nodeType !== 1) return; var ov = n.classList && n.classList.contains("g-over") ? n : n.querySelector && n.querySelector(".g-over"); if (!ov) return;
-    var h = ov.querySelector("h3"); if (h && /gan(aste|amos)|¡ganaron vos|primero/i.test(h.textContent) && !/^gan[oó] /i.test(h.textContent)) confetti(ov); }); }); }).observe(root, { childList: true, subtree: true });
+    var h = ov.querySelector("h3"), gano = !!(h && /gan(aste|amos|aron)|¡ganaron vos|primero/i.test(h.textContent) && !/^gan[oó] /i.test(h.textContent)); if (gano) confetti(ov);
+    if (torneoJugando != null && room && room.local) torneoFin(ov, gano); }); }); }).observe(root, { childList: true, subtree: true });
 }
 function init() {
   watchWins();
@@ -527,6 +587,7 @@ function init() {
   applyTheme(th);
   $("header-theme-btn").onclick = function () { th = th === "light" ? "dark" : "light"; try { localStorage.setItem("theme", th); } catch (e) {} applyTheme(th); };
   renderGate(); buildFilters(); renderGrid(); buildQuick(); loadRooms(); roomsLoop();
+  var tb = $("torneo-btn"); if (tb) { tb.onclick = openTorneo; var tc = tb.querySelector(".on-tor-caras"); if (tc && window.Personajes) tc.innerHTML = TORNEO.map(function (x) { return '<span>' + pjCara(x.rival, 34) + '</span>'; }).join(""); }
   $("rooms-refresh").onclick = function () { loadRooms(true); };
   document.addEventListener("visibilitychange", function () { if (!document.hidden && !$("v-home").classList.contains("on-hidden")) loadRooms(); });
   var qT = null; $("q").addEventListener("input", function () { var v = this.value; clearTimeout(qT); qT = setTimeout(function () { F.q = v.trim().slice(0, 40); renderGrid(); }, 120); });

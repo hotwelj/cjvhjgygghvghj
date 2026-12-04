@@ -58,6 +58,7 @@ Mesa.prototype.deal = function () {
   for (i = d.length - 1; i > 0; i--) { j = Math.floor(this.rng() * (i + 1)); var t = d[i]; d[i] = d[j]; d[j] = t; }
   this.hid++; this.hands = []; this.orig = [];
   for (i = 0; i < this.n; i++) { var h = d.splice(0, 3); this.hands.push(h.slice()); this.orig.push(h.slice()); }
+  if (this.trampa) this.trampa(this);                  // alguno se cartea
   this.cur = []; this.tricks = []; this.res = []; this.lvl = 1; this.can = null; this.pend = null; this.hold = null; this.envDone = false;
   this.phase = "play"; this.summary = null; this.turn = this.mano; this.lead = this.mano; this.evs = [{ k: "deal" }];
   if (this.flor) this.resolveFlor();
@@ -217,6 +218,33 @@ function observe(m, seat, a) {
 }
 function isCpu(u) { return /^compu\d*$/.test(u || ""); }
 function Host(api) { this.api = api; this.seats = api.seats; this.paused = null; if (root.Aprende) root.Aprende.fetchGlobal(); this.pj = asignarPj(api.seats, api.opts || {}, api.me); }
+/* ── Señas (2 contra 2): las ve tu compañero; a veces algún rival las pesca ── */
+var SENAS = { "1e": "Ancho de espada", "1b": "Ancho de basto", "7e": "Siete de espada", "7o": "Siete de oro", "3": "Un tres", "2": "Un dos", "1f": "Ancho falso", "env": "Tengo envido", "flor": "Tengo flor", "nada": "No tengo nada" };
+Host.prototype.senasPara = function (seat) {
+  var m = this.mesa, L = (this.senas && this.senas.hid === m.hid) ? this.senas.l : []; return L.filter(function (x) { return x.vis.indexOf(seat) > -1; }).map(function (x) { return { seat: x.seat, s: x.s, n: x.n, pesca: x.seat % 2 !== seat % 2 }; });
+};
+Host.prototype.sena = function (seat, s) {
+  var m = this.mesa; if (this.seats.length !== 4 || !SENAS[s] || !m || m.phase !== "play") return;
+  if (!this.senas || this.senas.hid !== m.hid) this.senas = { hid: m.hid, l: [] };
+  if (this.senas.l.filter(function (x) { return x.seat === seat; }).length >= 3) return;   // no más de 3 señas por mano
+  var vis = [seat, (seat + 2) % 4], self = this;
+  [1, 3].forEach(function (k) { var r = (seat + k) % 4, cpu = isCpu(self.seats[r]); if (m.rng() < (cpu ? 0.22 : 0.15)) vis.push(r); });   // el rival que mira justo en ese momento la ve
+  this.senas.l.push({ seat: seat, s: s, vis: vis, n: (this.senasN = (this.senasN || 0) + 1) }); this.mesa.evs = []; this.push();
+};
+/* el que se cartea: en 3 de cada 10 manos se arma la mejor de varias manos posibles con las cartas que quedaron en el mazo */
+function fuerza(h) { var r = h.map(rank).sort(function (a, b) { return b - a; }); return r[0] * 2 + r[1] + r[2] * 0.5 + envido(h) / 6; }
+function trampa(host) {
+  return function (m) {
+    var P = root.Personajes; if (!P) return;
+    host.seats.forEach(function (u, s) {
+      var pj = P.get(host.pj[s]); if (!pj || !pj.trampa || !isCpu(u) || m.rng() > 0.32) return;
+      var otros = {}; m.hands.forEach(function (h, k) { if (k !== s) h.forEach(function (c) { otros[c] = 1; }); });
+      var pool = deck().filter(function (c) { return !otros[c]; }), best = m.hands[s], bf = fuerza(best);
+      for (var t = 0; t < 2; t++) { var q = pool.slice(), h = []; for (var j = 0; j < 3; j++) h.push(q.splice(Math.floor(m.rng() * q.length), 1)[0]); var f = fuerza(h); if (f > bf) { bf = f; best = h; } }
+      m.hands[s] = best.slice(); m.orig[s] = best.slice(); m.carteo = (m.carteo || 0) + 1;
+    });
+  };
+}
 /* personaje de cada asiento: las personas el suyo (lo mandan al entrar), las compus el rival elegido y el resto sin repetir */
 function asignarPj(seats, o, me) {
   var P = root.Personajes; if (!P) return seats.map(function () { return null; });
@@ -228,16 +256,17 @@ function asignarPj(seats, o, me) {
 }
 Host.prototype.start = function () {
   var o = this.api.opts;
-  this.mesa = new Mesa(this.seats.length, o.puntos === 15 ? 15 : 30, !!o.flor); this.mesa.deal(); this.push();
+  this.mesa = new Mesa(this.seats.length, o.puntos === 15 ? 15 : 30, !!o.flor); this.mesa.trampa = trampa(this); this.mesa.deal(); this.push();
 };
 Host.prototype.push = function () {
-  var self = this; this.seats.forEach(function (u, i) { var v = self.mesa.view(i); v.paused = self.paused; v.pj = self.pj; self.api.send(u, v); });
+  var self = this; this.seats.forEach(function (u, i) { var v = self.mesa.view(i); v.paused = self.paused; v.pj = self.pj; v.sena = self.senasPara(i); self.api.send(u, v); });
   this.mesa.evs = [];
 };
 Host.prototype.onMsg = function (from, d) {
   if (!d || !this.mesa) return;
   var seat = this.seats.indexOf(from); if (seat < 0) return;
   if (d.k === "pj") { var P = root.Personajes; if (P && P.get(d.id) && !isCpu(from) && this.pj[seat] !== d.id) { this.pj[seat] = d.id; this.mesa.evs = []; this.push(); } return; }
+  if (d.k === "sena") { this.sena(seat, String(d.s || "")); return; }
   if (d.k === "d") { if (isCpu(from) && typeof d.t === "string" && this.mesa.phase !== "over") { this.mesa.evs = [{ k: "dicho", seat: seat, t: d.t.slice(0, 120) }]; this.push(); } return; }
   if (d.k !== "a" || this.paused) return;
   var m = this.mesa, before = !/^compu\d*$/.test(from) && root.Aprende ? observe(m, seat, d.a) : null;
@@ -270,6 +299,7 @@ var TIPOS = {
   cauteloso: { miente: 0.45, envLie: 0.05, callBluff: 0.09, raise: 0.7, calla: 0.15, mazo: 1.3, habla: 0.3, hola: "Tranqui, de a poco." },
   picara: { miente: 1.5, envLie: 0.28, callBluff: 0.2, raise: 1.1, calla: 0.3, mazo: 0.6, habla: 0.6, hola: "Vení, que te enseño." },       // dulce y tramposa: miente en el envido sobre todo
   aguantador: { miente: 0.7, envLie: 0.08, callBluff: 0.5, raise: 0.9, calla: 0.1, mazo: 0.15, habla: 0.5, hola: "Pasá, que hay truco." },  // quiere casi todo, nunca se va al mazo
+  normal: { miente: 0.9, envLie: 0.1, callBluff: 0.18, raise: 1.0, calla: 0.2, mazo: 0.9, habla: 0.4, hola: "Buenas." },                     // juega como se debe
   poker: { miente: 1.15, envLie: 0.14, callBluff: 0.22, raise: 1.0, calla: 0.5, mazo: 0.8, habla: 0.25, hola: "Hola." }                     // no muestra nada, se calla las buenas
 };
 var FRASES = {
@@ -278,7 +308,7 @@ var FRASES = {
   real: ["Real envido, para que no se duerman."], falta: ["Falta envido, ¿te achicás?", "Falta envido y a cobrar."],
   quiero: ["¡Quiero! A jugar.", "Quiero, a ver si es cierto.", "Quiero, eso me huele a mentira."], noquiero: ["No quiero, esta la dejo pasar.", "Paso, la próxima es mía.", "No quiero."],
   winBluff: ["Mentira, no tenía nada 😏", "El truco es de mentirosos 😎", "Con esto ganamos… y no tenía ni una."], win: ["¡Vamos!", "Esa salió bien.", "Qué manera de ligar."],
-  lose: ["Bien jugado.", "Esa fue tuya.", "No veo una, pero ya va a venir."], mazo: ["Me voy al mazo, no veo una."], pillado: ["Te la vi venir 😉", "Sabía que era mentira."]
+  lose: ["Bien jugado.", "Esa fue tuya.", "No veo una, pero ya va a venir."], mazo: ["Me voy al mazo, no veo una."], senaVista: ["¡Te vi la seña!", "Esa seña la vi, eh."], pillado: ["Te la vi venir 😉", "Sabía que era mentira."]
 };
 function Bot(api) {
   var dif = (api.opts || {}).dif || "normal", R = Math.random; this.dif = dif;
@@ -304,6 +334,23 @@ Bot.prototype.setPj = function (id) {
   var P = root.Personajes && root.Personajes.get(id); this.pjId = id; if (!P) return;
   var T = TIPOS[P.tipo] || this.T; this.tipo = P.tipo; this.T = Object.assign({}, T, P.raise ? { raise: P.raise } : {}); this.F = P.frases;
   this.pers.miente = this.T.miente * (0.9 + Math.random() * 0.2); this.pers.calla = this.T.calla;
+};
+/* señas: la compu le avisa a su compañero qué tiene (y a veces lo ve un rival) */
+var SENA_VAL = { "1e": 0.14, "1b": 0.12, "7e": 0.1, "7o": 0.08, "3": 0.06, "2": 0.04, "1f": 0.02, env: 0, flor: 0, nada: -0.08 };
+Bot.prototype.hacerSenas = function (hand) {
+  var p = this.dif === "facil" ? 0.4 : this.dif === "dificil" ? 0.85 : 0.7; if (Math.random() > p) return;
+  var has = function (c) { return hand.indexOf(c) > -1; }, num = function (n) { return hand.some(function (c) { return +c.slice(0, -1) === n; }); }, out = [];
+  out.push(has("1e") ? "1e" : has("1b") ? "1b" : has("7e") ? "7e" : has("7o") ? "7o" : num(3) ? "3" : num(2) ? "2" : has("1c") || has("1o") ? "1f" : "nada");
+  if (envido(hand) >= 28) out.push(florVal(hand) ? "flor" : "env");
+  var api = this.api; out.forEach(function (s, i) { api.act({ k: "sena", s: s }, 900 + i * 1400 + Math.random() * 900); });
+};
+Bot.prototype.leerSenas = function (d) {
+  var me = this.me, t = this.team, self = this;
+  (d.sena || []).forEach(function (x) {
+    if (self.senaSeen[x.n] || x.seat === me) return; self.senaSeen[x.n] = 1; var v = SENA_VAL[x.s] || 0;
+    if (x.seat % 2 === t) self.senaMate = Math.max(-0.08, Math.min(0.18, self.senaMate + v));
+    else { self.senaRiv = Math.max(-0.08, Math.min(0.18, self.senaRiv + v)); if (!self.vioDijo && Math.random() < 0.7) { self.vioDijo = true; self.say("senaVista", true); } }
+  });
 };
 Bot.prototype.say = function (k, force) {             // charla de mesa (con moderación)
   var now = Date.now(), L = (this.F && this.F[k]) || FRASES[k] || [k];
@@ -429,13 +476,16 @@ Bot.prototype.recv = function (d) {
   if (!this.greeted) { this.greeted = true; if (Math.random() < 0.8) { var self0 = this; setTimeout(function () { self0.say("hola", true); }, 1200 + this.me * 900); } }
   if (d.hid !== this.hid) { this.hid = d.hid; this.orig = d.hand.slice();
     var fr = this.cfg.read ? this.foldRate("truco") : 0.33, adj = 1 + this.cfg.read * (fr - 0.33) * 2.4;   // si el rival se achica, miente más; si acepta todo, casi nunca
-    this.bluff = Math.random() < Math.max(0.03, Math.min(0.6, this.cfg.bluff * this.pers.miente * adj)); this.trap = false; this.bluffUsed = false; }
+    this.bluff = Math.random() < Math.max(0.03, Math.min(0.6, this.cfg.bluff * this.pers.miente * adj)); this.trap = false; this.bluffUsed = false;
+    this.senaMate = 0; this.senaRiv = 0; this.senaSeen = {}; this.vioDijo = false;
+    if (this.n === 4) this.hacerSenas(d.hand); }
+  this.leerSenas(d);
   var av = d.av, p = d.pend, me = this.me, n = this.n, t = this.team, self = this, T = this.T;
   var mustAnswer = p && p.caller !== t && (p.seat + 1) % n === me;  // contesta el de la derecha del que cantó
   var myTurn = !p && d.turn === me && av.play;
   if (!mustAnswer && !myTurn) return;
   var key = JSON.stringify([d.hid, d.res, d.cur.length, p, d.lvl, d.hand.length, d.hold, av, d.score]); if (key === this.key) return; this.key = key;
-  var api = this.api, env = envido(this.orig) + (this.cfg.env ? Math.round((Math.random() - 0.5) * 2 * this.cfg.env) : 0), P = Math.max(0, Math.min(1, this.winProb(d) + (Math.random() - 0.5) * 2 * this.cfg.noise)), R = Math.random();
+  var api = this.api, env = envido(this.orig) + (this.cfg.env ? Math.round((Math.random() - 0.5) * 2 * this.cfg.env) : 0), P = Math.max(0, Math.min(1, this.winProb(d) + (Math.random() - 0.5) * 2 * this.cfg.noise + this.senaMate - this.senaRiv)), R = Math.random();
   var my = d.score[t], op = d.score[1 - t], target = d.target, rd = this.cfg.read;
   // ¿el rival mostró debilidad en esta baza? (tiró una baja)
   var rivLow = d.cur.some(function (x) { return x.s % 2 !== t && rank(x.c) <= 4; }), rivHigh = d.cur.some(function (x) { return x.s % 2 !== t && rank(x.c) >= 11; });
@@ -509,6 +559,10 @@ function palitos(n, x0, y0, seed) {
   }
   return out;
 }
+/* señas del truco: qué cara significa qué (las hace el personaje en la mesa) */
+var SENAS = [["1e", "Ancho de espada", "Levantar las cejas", "🤨"], ["1b", "Ancho de basto", "Guiñar un ojo", "😉"], ["7e", "Siete de espada", "Torcer la boca a la derecha", "😏"], ["7o", "Siete de oro", "Torcer la boca a la izquierda", "😼"],
+  ["3", "Un tres", "Morderse el labio", "😬"], ["2", "Un dos", "Tirar un besito", "😘"], ["1f", "Ancho falso (de copa u oro)", "Abrir la boca", "😮"], ["env", "Tengo envido", "Ladear la cabeza", "🙃"], ["flor", "Tengo flor", "Inflar los cachetes", "🐡"], ["nada", "No tengo nada", "Cerrar los ojos", "😑"]];
+var SENA_BY = {}; SENAS.forEach(function (x) { SENA_BY[x[0]] = x; });
 var cardSvg = window.SpanishCards.svg, BACK = window.SpanishCards.back, cname = window.SpanishCards.name; window.SpanishCards.preload();
 
 /* ── Vista ── */
@@ -539,11 +593,16 @@ function View(root, api) {
   this.hand = el("div", "tr-hand"); this.hand.setAttribute("aria-label", "Tus cartas");
   this.status = el("div", "g-status tr-status"); this.status.setAttribute("aria-live", "polite");
   this.act = el("div", "tr-act");
+  if (n === 4) {                                   // panel de señas para tu compañero
+    var sd = el("details", "tr-senas"), ss = el("summary", null, "🤫 Señas para tu compañero"), sr = el("div", "tr-srow"); sd.appendChild(ss); sd.appendChild(sr);
+    SENAS.forEach(function (x) { var b = el("button", "on-btn ghost small", x[3] + " " + x[1]); b.type = "button"; b.title = x[2]; b.onclick = function () { api.act({ k: "sena", s: x[0] }); api.toast("Le hiciste la seña: " + x[2].toLowerCase() + " (" + x[1].toLowerCase() + ")"); sd.open = false; }; sr.appendChild(b); });
+    this.senaBox = sd;
+  }
   var lg = el("details", "tr-logd"), sm = el("summary", null, "Historial de la mano"); this.logEl = el("ol", "tr-log"); lg.appendChild(sm); lg.appendChild(this.logEl);
   this.machBtn = el("button", "on-btn ghost small tr-machb", "📖 Machete"); this.machBtn.type = "button"; this.machBtn.setAttribute("aria-expanded", "false"); this.machBtn.setAttribute("aria-controls", "tr-mach");
   this.machBtn.onclick = function () { self.toggleMach(); };
   this.buildMach();
-  w.appendChild(this.score); w.appendChild(this.machBtn); w.appendChild(this.scene); w.appendChild(this.hand); w.appendChild(this.status); w.appendChild(this.act); w.appendChild(lg);
+  w.appendChild(this.score); w.appendChild(this.machBtn); w.appendChild(this.scene); w.appendChild(this.hand); w.appendChild(this.status); w.appendChild(this.act); if (this.senaBox) w.appendChild(this.senaBox); w.appendChild(lg);
   if (this.ms.open) this.toggleMach(true);
   this.w = w; root.appendChild(w);
   this.myTeam = this.mySeat % 2;
@@ -572,6 +631,14 @@ View.prototype.syncPj = function (d) {
     if (s === me) continue;
     if (this.vivos[s]) this.vivos[s].set(id); else this.vivos[s] = new PJ.Vivo(this.chars, id, { cls: "p-" + S.pos });
   }
+};
+View.prototype.verSenas = function (d) {
+  var self = this, api = this.api; this.senaVis = this.senaVis || {};
+  (d.sena || []).forEach(function (x) {
+    if (self.senaVis[x.n] || x.seat === self.mySeat) return; self.senaVis[x.n] = 1; var S = SENA_BY[x.s]; if (!S) return;
+    var v = self.vivos[x.seat]; if (v) { var cl = "s-" + x.s; v.el.classList.add(cl); setTimeout(function () { v.el.classList.remove(cl); }, 1800); }
+    self.bubble(x.seat, "👀 " + (x.pesca ? "¡Le pescaste la seña! " : "") + S[2] + ": " + S[1].toLowerCase());
+  });
 };
 View.prototype.drawBoard = function (d) {
   if (!this.board) return; var k = d.score.join(","); if (k === this.bkey) return; this.bkey = k;
@@ -619,6 +686,9 @@ View.prototype.buildMach = function () {
   var c = sec("Cuánto vale cada canto"), tb = el("table", "tr-mt");
   [["Canto", "Si quieren", "Si no"], ["Envido", "2", "1"], ["Envido + Envido", "4", "2"], ["Real envido", "3", "1"], ["Envido + Real envido", "5", "2"], ["Falta envido", "Lo que le falta al que va ganando", "1 o lo de antes"], ["Truco", "2", "1"], ["Retruco", "3", "2"], ["Vale cuatro", "4", "3"], ["Flor (si se juega)", "3 (6 si hay dos)", "—"]].forEach(function (r, k) { var tr = el("tr"); r.forEach(function (x) { tr.appendChild(el(k ? "td" : "th", null, x)); }); tb.appendChild(tr); });
   c.appendChild(tb);
+  var sg = sec("Señas (en 2 contra 2)"), st = el("table", "tr-mt"); var hr = el("tr"); ["Seña", "Qué quiere decir"].forEach(function (h) { hr.appendChild(el("th", null, h)); }); st.appendChild(hr);
+  SENAS.forEach(function (x) { var tr = el("tr"); tr.appendChild(el("td", null, x[3] + " " + x[2])); tr.appendChild(el("td", null, x[1])); st.appendChild(tr); }); sg.appendChild(st);
+  sg.appendChild(el("p", null, "Se le hacen al compañero para que sepa qué tenés. Ojo: si un rival está mirando justo, también la ve. En la mesa, tocá «Señas» y elegí la que querés hacer."));
   c.appendChild(el("p", null, "El envido se canta solo en la primera baza (y puede ir arriba de un truco). El envido lo cuenta el juego solo. Quien acepta un truco es quien puede subirlo. Parda: si se empata una baza, define la otra; si se empata todo, gana el mano."));
   win.appendChild(bar); win.appendChild(body); document.body.appendChild(win);
   this.mwin = win; this.mbody = body; this.mcont = m;
@@ -761,7 +831,7 @@ View.prototype.renderTable = function (d) {
 View.prototype.recv = function (d) {
   if (!d) return; var api = this.api, prev = this.last, n = this.n;
   if (d.k === "bad") { api.toast("Esa jugada no se puede"); this.hkey = null; if (this.last) this.renderHand(this.last); return; }
-  if (d.k !== "s") return; this.last = d; this.syncPj(d); this.drawBoard(d);
+  if (d.k !== "s") return; this.last = d; this.syncPj(d); this.drawBoard(d); this.verSenas(d);
   if (prev && prev.hid !== d.hid) { this.hkey = null; }
   if (!prev) { d.evs = (d.evs || []).filter(function (e) { return e.k === "deal"; }); if (d.phase === "between" && d.summary) this.showBanner([{ c: "big", t: d.summary.why }, { t: this.tname(d.summary.w) + " suma " + d.summary.pts }], 0); }
   this.events(d, !prev);
