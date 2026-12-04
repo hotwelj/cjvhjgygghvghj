@@ -416,7 +416,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "18"; }
+function ONV() { return window.ONLINE_V || "19"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -518,7 +518,7 @@ function confetti(host) {
 /* ───────── Torneo contra la compu: varios juegos, un personaje por partido, hasta el jefe final ───────── */
 var TORNEO = [
   { juego: "cuatro", rival: "tito", opts: { serie: 1, dif: "normal" }, txt: "Tito no se va nunca: ganale un 4 en línea." },
-  { juego: "naval", rival: "lu", opts: { racha: 0, dif: "normal" }, txt: "Lu jura que sus barcos están en otro lado. Hundilos." },
+  { juego: "naval", rival: "lu", opts: { racha: 0, dif: "normal" }, txt: "Lucho jura que sus barcos están en otro lado. Hundilos." },
   { juego: "cabezazo", rival: "facu", opts: { tiempo: 90, empate: "oro", dif: "normal", cmodo: 2 }, txt: "Facu se agranda con la pelota. Callalo a cabezazos." },
   { juego: "futbol", rival: "mecha", opts: { tiempo: 0, goles: 3, empate: "oro", power: false, comba: false, mates: 0, rivals: 1, dif: "normal" }, txt: "Mecha va siempre para adelante. El primero a 3 goles gana." },
   { juego: "escoba", rival: "chola", opts: { puntos: 15, dif: "dificil" }, txt: "La abuela Chola barre la mesa con cara de santa." },
@@ -563,6 +563,7 @@ function jugarTorneo(k) {
   var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; }); for (var key in X.opts) opts[key] = X.opts[key]; opts.rival = X.rival;
   torneoJugando = k; startLocal(c, opts);
   var P = window.Personajes, pj = P && P.get(X.rival); toast((X.final ? "🏆 Final del torneo: " : "Torneo · partido " + (k + 1) + ": ") + c.name + " contra " + (pj ? pj.nombre : X.rival));
+  if (window.Locutor) Locutor.decir(X.final ? "tor_final" : k === 0 ? "tor_inicio" : "tor_partido", 2);   // el relator presenta el partido
 }
 /* el cartel de fin de partido dice si ganaste: se anota en el torneo y aparece el botón para volver */
 function torneoFin(ov, gano) {
@@ -571,6 +572,9 @@ function torneoFin(ov, gano) {
   if (gano) { t.res[k] = 1; t.i++; if (t.i >= TORNEO.length) { t.camp = (t.camp || 0) + 1; msg.textContent = "🏆 ¡CAMPEÓN DEL TORNEO!"; } else msg.textContent = "✓ ¡Pasaste al siguiente partido del torneo!"; }
   else { t.vidas--; msg.textContent = t.vidas > 0 ? "💔 Perdiste una vida en el torneo (te quedan " + t.vidas + ")." : "💔 Te quedaste sin vidas: el torneo termina acá."; }
   tGuardar(t);
+  // el relator canta el resultado y después el rival dice lo suyo (con su voz)
+  if (window.Locutor) Locutor.decir(gano ? (t.i >= TORNEO.length ? "tor_campeon" : "tor_pasa") : (t.vidas > 0 ? "tor_vida" : "tor_fuera"), 3);
+  var P = window.Personajes, riv = TORNEO[k].rival; if (P && P.get(riv)) setTimeout(function () { var f = P.frase(riv, gano ? "lose" : "win"); if (f) P.hablar(riv, f); }, 3600);
   var b = el("button", "on-btn gold", "🏆 Volver al torneo"); b.type = "button"; b.onclick = function () { leaveRoom(); show("home"); openTorneo(); };
   box.appendChild(msg); box.appendChild(b); setTimeout(function () { b.focus(); }, 50);
 }

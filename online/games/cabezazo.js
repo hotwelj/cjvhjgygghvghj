@@ -379,11 +379,22 @@ View.prototype.recv = function (d) {
   if (d.over && !this.ov) this.final(d);
   if (!d.over && this.ov) { this.ov.remove(); this.ov = null; }
 };
+function relato(self, d, e) {   // el relator (voces grabadas): gol, en contra, palo, arranque, gol de oro y final
+  var L = window.Locutor; if (!L) return;
+  if (e[1] === "goal") L.decir(d.own ? "encontra" : "gol", 3);
+  else if (e[1] === "post") L.decir("palo", 1);
+  else if (e[1] === "whistle") {
+    if (d.over) L.decir(d.over.w === -1 ? "empate" : "final", 2);
+    else if (d.gd && !self.dijoOro) { self.dijoOro = true; L.decir("oro", 2); }
+    else if (!self.dijoInicio) { self.dijoInicio = true; L.decir("inicio", 2); }
+  }
+}
 View.prototype.events = function (d, prev) {
   var api = this.api, self = this, rm = api.rm;
   (d.ev || []).forEach(function (e) {
     if (e[0] <= self.evSeen) return; self.evSeen = e[0];
     if (!prev) return;                                               // no repetir sonidos viejos al entrar
+    relato(self, d, e);
     if (e[1] === "kick" || e[1] === "kickhard") api.sfx("hit"); else if (e[1] === "kickup") api.sfx("miss"); else if (e[1] === "head") api.sfx("place"); else if (e[1] === "bounce") api.sfx("tick"); else if (e[1] === "whistle") api.sfx("bell");
     else if (e[1] === "goal") { api.sfx(e[2] === self.myTeam ? "win" : "lose"); self.shake = rm ? 0 : 14; self.net = self.net || [0, 0]; self.net[e[2] === 0 ? 1 : 0] = 1; self.cheer = performance.now() / 1000 + 2.2; if (!rm) for (var i = 0; i < 70; i++) self.parts.push({ x: e[2] === 0 ? W - 120 : 120, y: 300, vx: (Math.random() - 0.5) * 700, vy: -Math.random() * 650 - 150, c: i % 3 ? TEAM[e[2]].c : "#fde047", life: 1.6 + Math.random() }); }
   });

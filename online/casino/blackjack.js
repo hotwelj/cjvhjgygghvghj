@@ -51,6 +51,7 @@ Solo.prototype.finish = function (f) {
   var net = f.cobro - f.apuesta, msg = { blackjack: "¡Blackjack!", gana: "¡Ganaste!", empate: "Empate", pierde: "Perdiste", "se pasó": "Te pasaste" }[f.res] || f.res;
   this.ban.show(msg + (net > 0 ? " +" + U.fmt(net) : net < 0 ? " −" + U.fmt(-net) : " · recuperás tu apuesta"), net > 0 ? "win" : net < 0 ? "lose" : "");
   this.api.sfx(net > 0 ? "win" : net < 0 ? "lose" : "tick"); this.ui(null);
+  if (window.Locutor) Locutor.decir({ blackjack: "bj_blackjack", gana: "bj_gana", empate: "bj_empate", pierde: "bj_pierde", "se pasó": "bj_pasa" }[f.res] || "", 2);
 };
 Solo.prototype.destroy = function () {};
 window.OnlineGames.register("blackjack", { Solo: Solo });

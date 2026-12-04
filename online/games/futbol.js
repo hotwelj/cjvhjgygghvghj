@@ -393,11 +393,21 @@ View.prototype.recv = function (d) {
   if (d.over && !this.ov) this.final(d);
   if (!d.over && this.ov) { this.ov.remove(); this.ov = null; }
 };
+function relato(self, d, e) {   // el relator (voces grabadas): gol, en contra, palo, arranque, gol de oro y final
+  var L = window.Locutor; if (!L) return;
+  if (e[1] === "goal") L.decir(d.own ? "encontra" : "gol", 3);
+  else if (e[1] === "post") L.decir("palo", 1);
+  else if (e[1] === "whistle") {
+    if (d.over) L.decir(d.over.w === -1 ? "empate" : "final", 2);
+    else if (d.gd && !self.dijoOro) { self.dijoOro = true; L.decir("oro", 2); }
+    else if (!self.dijoInicio) { self.dijoInicio = true; L.decir("inicio", 2); }
+  }
+}
 View.prototype.events = function (d, prev) {
   var api = this.api, self = this, rm = api.rm;
   (d.ev || []).forEach(function (e) {
     if (e[0] <= self.evSeen) return; self.evSeen = e[0]; if (!prev) return;
-    var p = d.p[e[2]];
+    relato(self, d, e); var p = d.p[e[2]];
     if (e[1] === "kick") api.sfx("place");
     else if (e[1] === "post") api.sfx("tick");
     else if (e[1] === "wall") api.sfx("tick");

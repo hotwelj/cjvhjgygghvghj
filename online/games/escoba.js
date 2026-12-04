@@ -186,9 +186,9 @@ View.prototype.recv = function (d) {
   var L = d.last, isNew = L && (!prev || JSON.stringify(prev.last) !== JSON.stringify(L) || prev.hid !== d.hid);
   if (isNew) {
     var who = L.seat === this.my ? "Vos" : "@" + api.seats[L.seat];
-    if (L.deal) { api.sys("🧹 La mesa sumaba " + (L.escoba * 15) + ": escoba para " + (L.seat === this.my ? "vos" : "@" + api.seats[L.seat]) + " por repartir"); this.flash("¡Escoba de mano!", 1800); api.sfx("win"); }
+    if (L.deal) { api.sys("🧹 La mesa sumaba " + (L.escoba * 15) + ": escoba para " + (L.seat === this.my ? "vos" : "@" + api.seats[L.seat]) + " por repartir"); this.flash("¡Escoba de mano!", 1800); api.sfx("win"); if (window.Locutor) Locutor.decir("escoba_mano", 2); }
     else if (L.drop) { api.sys("🃏 " + who + " tiró el " + SC.name(L.card)); api.sfx("place"); }
-    else { api.sys("✋ " + who + " levantó " + L.took.map(SC.name).join(" + ") + " con el " + SC.name(L.card) + (L.escoba ? " — ¡ESCOBA!" : "")); api.sfx(L.escoba ? "win" : "deal"); if (L.escoba) this.flash("¡Escoba!", 1600); }
+    else { api.sys("✋ " + who + " levantó " + L.took.map(SC.name).join(" + ") + " con el " + SC.name(L.card) + (L.escoba ? " — ¡ESCOBA!" : "")); api.sfx(L.escoba ? "win" : "deal"); if (L.escoba) { this.flash("¡Escoba!", 1600); if (window.Locutor) Locutor.decir("escoba", 2); } }
     if (L.redeal) api.sfx("deal");
   }
   if (d.paused) this.status.textContent = "@" + d.paused + " se desconectó. Esperando que vuelva…";

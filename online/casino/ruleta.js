@@ -63,7 +63,7 @@ Solo.prototype.drawWheel = function (ballAng) {
 };
 Solo.prototype.spin = function () {
   var self = this, aps = []; for (var k in this.bets) { var p = k.split(":"), v = p[1]; aps.push({ t: p[0], v: p[0] === "pleno" || p[0] === "docena" || p[0] === "columna" ? +v : v, m: this.bets[k] }); }
-  if (!aps.length) return; this.spinning = true; this.paintBets(); this.ban.hide(); this.api.sfx("click");
+  if (!aps.length) return; this.spinning = true; this.paintBets(); this.ban.hide(); this.api.sfx("click"); if (window.Locutor) Locutor.decir("rl_nova", 2);
   U.call(this.api, "rl_girar", { apuestas: aps }).then(function (r) { self.animate(r.fin.numero, function () { self.result(r); }); })
     .catch(function (e) { self.spinning = false; self.paintBets(); self.api.toast(e.message); });
 };
@@ -79,7 +79,7 @@ Solo.prototype.result = function (r) {
   this.histEl.innerHTML = ""; var self = this; this.hist.forEach(function (n) { var s = self.api.el("span", color(n), String(n)); self.histEl.appendChild(s); });
   for (var k in this.cells) this.cells[k].classList.toggle("hit", k === "pleno:" + f.numero);
   this.ban.show("Salió el " + f.numero + " " + f.color + (f.cobro ? " · cobrás " + U.fmt(f.cobro) : " · no ganaste esta vez"), net > 0 ? "win" : f.cobro ? "" : "lose");
-  this.api.sfx(net > 0 ? "win" : f.cobro ? "tick" : "lose"); this.paintBets();
+  this.api.sfx(net > 0 ? "win" : f.cobro ? "tick" : "lose"); this.paintBets(); if (window.Locutor) Locutor.decir("rl_n" + f.numero, 3);   // la croupier canta el número
 };
 Solo.prototype.destroy = function () { cancelAnimationFrame(this.raf); };
 window.OnlineGames.register("ruleta", { Solo: Solo });

@@ -214,6 +214,7 @@ View.prototype.recv = function (d) {
   else this.status.textContent = mine ? (d.rolls === 0 ? "Tu turno: tirá los dados" : "Tu turno · tirada " + d.rolls + " de 3") : "Juega " + who + (d.rolls ? " · tirada " + d.rolls + " de 3" : "");
   if (d.last && (!prev || !prev.last || JSON.stringify(prev.last) !== JSON.stringify(d.last))) {
     var L = d.last, cname = CATS.filter(function (c) { return c.id === L.cat; })[0].name;
+    if (window.Locutor && prev && L.v > 0 && /^(esc|full|poker|gen|doble)$/.test(L.cat)) Locutor.decir((L.servida && L.cat !== "doble" ? "gen_s_" : "gen_") + L.cat, 2);   // el cantor de la mesa
     if (L.servida) api.toast((L.seat === this.my ? "¡" : "@" + api.seats[L.seat] + ": ¡") + cname + " servida!");
     else if (L.cat === "gen" && L.v) api.toast((L.seat === this.my ? "¡Generala!" : "@" + api.seats[L.seat] + " hizo generala"));
     else if (L.cat === "doble" && L.v) api.toast((L.seat === this.my ? "¡Doble generala!" : "@" + api.seats[L.seat] + " hizo doble generala"));
