@@ -207,6 +207,18 @@ function optText(op, v) {                              // texto de una opción e
   if (op.type === "bool") return v ? (op.on || op.label) : "";
   var t = ""; (op.values || []).forEach(function (x) { if (x[0] === v) t = x[1]; }); return t;
 }
+/* dibujito de un estadio de Haxball: pasto (o cemento en hockey), líneas, arcos y postes */
+function mapaSvg(m) {
+  var w = m[0], h = m[1], fw = m[2], fh = m[3], gh = m[4], ko = m[5], cr = m[6], hk = m[7] > 0, gx = fw - m[7];
+  var bg = hk ? "#4d4d4d" : "#718C5A", fd = hk ? "#7b7b7b" : "#718C5A", ln = hk ? "#E9CC6E" : "#C7E6BD";
+  var net = function (x, d) { return '<path d="M' + (x + 8 * d) + ' ' + (-gh) + 'h' + (22 * d) + 'v' + (2 * gh) + 'h' + (-22 * d) + '" fill="none" stroke="#000" stroke-width="5"/>' +
+    '<circle cx="' + x + '" cy="' + (-gh) + '" r="10" fill="' + (d > 0 ? "#CCCCFF" : "#FFCCCC") + '" stroke="#000" stroke-width="3"/><circle cx="' + x + '" cy="' + gh + '" r="10" fill="' + (d > 0 ? "#CCCCFF" : "#FFCCCC") + '" stroke="#000" stroke-width="3"/>'; };
+  return '<svg viewBox="' + (-w) + ' ' + (-h) + ' ' + (2 * w) + ' ' + (2 * h) + '" aria-hidden="true"><rect x="' + (-w) + '" y="' + (-h) + '" width="' + (2 * w) + '" height="' + (2 * h) + '" fill="' + bg + '"/>' +
+    '<rect x="' + (-fw) + '" y="' + (-fh) + '" width="' + (2 * fw) + '" height="' + (2 * fh) + '" rx="' + cr + '" fill="' + fd + '" stroke="' + ln + '" stroke-width="7"/>' +
+    '<path d="M0 ' + (-fh) + 'V' + fh + '" stroke="' + ln + '" stroke-width="7"' + (hk ? ' stroke-dasharray="20 20"' : '') + '/><circle r="' + ko + '" fill="none" stroke="' + ln + '" stroke-width="7"/>' +
+    (hk ? '<path d="M' + gx + ' ' + (-fh) + 'V' + fh + '" stroke="#85ACF3" stroke-width="6"/><path d="M' + (-gx) + ' ' + (-fh) + 'V' + fh + '" stroke="#E18977" stroke-width="6"/>' : '') +
+    net(gx, 1) + net(-gx, -1) + '</svg>';
+}
 function segOpt(box, o, opts, onPick) {
   if (o.group) { var lg = box.querySelectorAll(".on-opt-g"), last = lg.length ? lg[lg.length - 1].textContent : null; if (last !== o.group) box.appendChild(el("div", "on-opt-g", o.group)); }
   var w = el("div", "on-opt" + (o.type ? " t-" + o.type : "")); w.appendChild(el("span", null, o.label));
@@ -218,6 +230,17 @@ function segOpt(box, o, opts, onPick) {
     var step = function (d) { var v = Math.max(o.min, Math.min(o.max, (opts[o.id] || 0) + d * (o.step || 1))); if (v === opts[o.id]) return; opts[o.id] = v; upd(); SFX.click(); if (onPick) onPick(v); };
     mn.onclick = function () { step(-1); }; pl.onclick = function () { step(1); };
     st.appendChild(mn); st.appendChild(val); st.appendChild(pl); w.appendChild(st); upd();
+  } else if (o.type === "mapa") {                       // estadios con dibujito, como la lista de Haxball
+    var gr = el("div", "on-mapas"); gr.setAttribute("role", "group"); gr.setAttribute("aria-label", o.label);
+    o.values.forEach(function (v) {
+      var b = el("button", "on-mapa"); b.type = "button"; b.setAttribute("aria-pressed", String(opts[o.id] === v[0])); b.title = v[1];
+      var m = o.maps && o.maps[v[0]];
+      if (m) b.innerHTML = mapaSvg(m); else b.appendChild(el("span", "on-mapa-auto", "⚙"));
+      b.appendChild(el("b", null, v[1]));
+      b.onclick = function () { opts[o.id] = v[0]; [].forEach.call(gr.children, function (x) { x.setAttribute("aria-pressed", "false"); }); b.setAttribute("aria-pressed", "true"); SFX.click(); if (onPick) onPick(v[0]); };
+      gr.appendChild(b);
+    });
+    w.appendChild(gr);
   } else if (o.type === "bool") {                       // interruptor
     var sw = el("button", "on-switch"); sw.type = "button"; sw.setAttribute("role", "switch"); sw.setAttribute("aria-label", o.label);
     var paintSw = function () { sw.setAttribute("aria-checked", String(!!opts[o.id])); };
@@ -422,7 +445,7 @@ function onChat(u, m) {
 }
 
 /* ───────── Partida ───────── */
-function ONV() { return window.ONLINE_V || "21"; }
+function ONV() { return window.ONLINE_V || "25"; }
 var depLoaded = {};
 function loadDeps(c) {                                // scripts compartidos que necesita un juego (se cargan una sola vez y en orden)
   var p = Promise.resolve();
@@ -464,7 +487,7 @@ function startGame(opts, seats, rejoin) {
     view = new G.View($("on-gameroot"), viewApi); starting = false;
     var q = queue || []; queue = null; q.forEach(function (d) { try { view.recv(d); } catch (e) { console.error("[view]", e); } });
     if (r.local && G.Bot) r.players.forEach(function (p) { if (!p.bot) return;   // rivales de la compu
-      r.bots[p.u] = new G.Bot({ me: p.u, seats: seats.slice(), opts: opts, act: function (d, ms) { r.botAct(p.u, d, ms == null ? 650 + Math.random() * 750 : ms); }, say: function (m) { if (r.botSay) r.botSay(p.u, m); } }); });
+      r.bots[p.u] = new G.Bot({ me: p.u, seats: seats.slice(), opts: opts, act: function (d, ms) { r.botAct(p.u, d, ms == null ? 650 + Math.random() * 750 : ms, G.esperaVoz); }, say: function (m) { if (r.botSay) r.botSay(p.u, m); } }); });
     if (r.isHost) host.start();
 
   }).catch(function (e) { starting = false; queue = null; toast(e.message); leaveRoom(); });
@@ -483,7 +506,7 @@ function renderBar() {
   $("bar-pause").classList.toggle("on-hidden", !canPause());
   if (!room || !game) return;
   $("bar-title").textContent = game.name; $("bar-code").textContent = room.local ? "vs compu" : room.code;
-  $("bar-players").textContent = room.players.map(function (p) { return "@" + p.u + (p.on ? "" : " (off)"); }).join(" · ");
+  $("bar-players").textContent = room.players.map(function (p) { return "@" + p.u + (p.on ? "" : " (off)"); }).join(" · "); nombrarTodo();
 }
 
 /* ───────── Pausa (solo juegos offline: contra la compu, minijuegos y casino solo) ───────── */
@@ -531,7 +554,7 @@ var TORNEO = [
   { juego: "truco", rival: "cacho", opts: { modo: 2, puntos: 15, flor: 0, dif: "dificil" }, txt: "FINAL: Cacho se cartea. Ganale igual.", final: true }
 ];
 var TKEY = "js_torneo1", torneoJugando = null;
-function tEstado() { var t = null; try { t = JSON.parse(localStorage.getItem(TKEY) || "null"); } catch (e) {} return t && t.v === 1 ? t : { v: 1, i: 0, vidas: 3, res: [], camp: (t && t.camp) || 0 }; }
+function tEstado() { var t = null; try { t = JSON.parse(localStorage.getItem(TKEY) || "null"); } catch (e) {} return t && t.v === 1 ? t : { v: 1, i: 0, vidas: 3, res: [], camp: (t && t.camp) || 0, dif: (t && t.dif) || "normal" }; }
 function tGuardar(t) { try { localStorage.setItem(TKEY, JSON.stringify(t)); } catch (e) {} }
 function pjCara(id, size) { var P = window.Personajes; return P ? P.svg(id, { size: size || 44 }) : ""; }
 function startLocal(c, opts) {
@@ -547,6 +570,12 @@ function openTorneo() {
     box.appendChild(el("h3", null, "🏆 Torneo de la casa"));
     var sub = el("p", "sub", "Seis partidos contra los personajes, cada uno en un juego distinto. Tenés 3 vidas: si perdés un partido, lo volvés a jugar."); box.appendChild(sub);
     var vid = el("div", "on-t-vidas"); vid.setAttribute("aria-label", "Vidas: " + t.vidas); for (var v = 0; v < 3; v++) vid.appendChild(el("span", v < t.vidas ? "on" : "", v < t.vidas ? "❤️" : "🖤")); if (t.camp) vid.appendChild(el("em", null, "Campeón " + t.camp + (t.camp > 1 ? " veces" : " vez"))); box.appendChild(vid);
+    // dificultad del torneo: se elige al empezar (todas las compus del torneo juegan así)
+    var DIFS = [["facil", "Fácil"], ["normal", "Normal"], ["dificil", "Difícil"]], dr = el("div", "on-t-dif"), seg = el("div", "on-seg"), enCurso = t.i > 0 && t.i < TORNEO.length && t.vidas > 0;
+    dr.appendChild(el("span", null, "Dificultad"));
+    DIFS.forEach(function (d) { var b = el("button", null, d[1]); b.type = "button"; b.setAttribute("aria-pressed", String((t.dif || "normal") === d[0])); b.disabled = enCurso && (t.dif || "normal") !== d[0];
+      b.onclick = function () { var n = tEstado(); n.dif = d[0]; tGuardar(n); close(); openTorneo(); }; seg.appendChild(b); });
+    dr.appendChild(seg); if (enCurso) dr.appendChild(el("small", null, "Para cambiarla, empezá de nuevo el torneo")); box.appendChild(dr);
     var ol = el("ol", "on-t-lista");
     TORNEO.forEach(function (x, k) {
       var c = byId(x.juego), pj = P && P.get(x.rival), li = el("li", "on-t-p" + (k < t.i ? " ok" : k === t.i ? " cur" : "") + (x.final ? " fin" : ""));
@@ -556,10 +585,10 @@ function openTorneo() {
     });
     box.appendChild(ol);
     var row = el("div", "row"), again = el("button", "on-btn ghost", "Empezar de nuevo"), go = el("button", "on-btn green"); again.type = go.type = "button";
-    if (t.i >= TORNEO.length) { go.textContent = "Jugar otro torneo"; go.onclick = function () { var n = tEstado(); tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: n.camp }); close(); openTorneo(); }; }
-    else if (t.vidas <= 0) { sub.textContent = "Te quedaste sin vidas. ¡A empezar de nuevo!"; go.textContent = "Empezar de nuevo"; go.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp }); close(); openTorneo(); }; }
+    if (t.i >= TORNEO.length) { go.textContent = "Jugar otro torneo"; go.onclick = function () { var n = tEstado(); tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: n.camp, dif: n.dif }); close(); openTorneo(); }; }
+    else if (t.vidas <= 0) { sub.textContent = "Te quedaste sin vidas. ¡A empezar de nuevo!"; go.textContent = "Empezar de nuevo"; go.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp, dif: t.dif }); close(); openTorneo(); }; }
     else { var X = TORNEO[t.i], C = byId(X.juego); go.textContent = "Jugar: " + (C ? C.name : X.juego); go.onclick = function () { close(); jugarTorneo(t.i); }; }
-    again.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp }); close(); openTorneo(); };
+    again.onclick = function () { tGuardar({ v: 1, i: 0, vidas: 3, res: [], camp: t.camp, dif: t.dif }); close(); openTorneo(); };
     if (t.i > 0 && t.i < TORNEO.length) row.appendChild(again);
     var no = el("button", "on-btn ghost", "Cerrar"); no.type = "button"; no.onclick = close; row.appendChild(no); row.appendChild(go); box.appendChild(row);
   });
@@ -567,7 +596,8 @@ function openTorneo() {
 function jugarTorneo(k) {
   var X = TORNEO[k], c = byId(X.juego), t = tEstado(); if (!c || t.vidas <= 0 || k !== t.i) { openTorneo(); return; }
   var opts = defaults(c); (c.botOptions || []).forEach(function (o) { opts[o.id] = o.def; }); for (var key in X.opts) opts[key] = X.opts[key]; opts.rival = X.rival;
-  torneoJugando = null; startLocal(c, opts); torneoJugando = k;   // se marca después de arrancar, así no cuenta como abandono del partido anterior
+  opts.dif = t.dif || "normal";                                        // la dificultad que eligió para el torneo
+  torneoJugando = null; startLocal(c, opts); torneoJugando = k; nombrarTodo(); setTimeout(nombrarTodo, 600);   // se marca después de arrancar, así no cuenta como abandono del partido anterior
   var P = window.Personajes, pj = P && P.get(X.rival); toast((X.final ? "🏆 Final del torneo: " : "Torneo · partido " + (k + 1) + ": ") + c.name + " contra " + (pj ? pj.nombre : X.rival) + " · " + corazones(tEstado().vidas));
   if (window.Locutor) Locutor.decir(X.final ? "tor_final" : k === 0 ? "tor_inicio" : "tor_partido", 2);   // el relator presenta el partido
 }
@@ -586,8 +616,21 @@ function torneoFin(ov, res) {
   var b = el("button", "on-btn gold", "🏆 Volver al torneo"); b.type = "button"; b.onclick = function () { leaveRoom(); show("home"); openTorneo(); };
   box.appendChild(msg); box.appendChild(b); setTimeout(function () { b.focus(); }, 50);
 }
+/* en el torneo, donde diría "@compu" aparece el nombre del personaje rival */
+function torneoRival() { if (torneoJugando == null) return null; var P = window.Personajes, X = TORNEO[torneoJugando], pj = X && P && P.get(X.rival); return pj ? pj.nombre : null; }
+function nombrarRival(rootEl) {
+  var nm = torneoRival(); if (!nm || !rootEl) return;
+  var w = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null), n, re = /@compu\d*\b/g;
+  while ((n = w.nextNode())) { var v = n.nodeValue; if (v.indexOf("compu") < 0) continue; var nv = v.replace(re, nm); if (/^\s*compu\d*\s*$/.test(nv)) nv = nv.replace(/compu\d*/, nm); if (nv !== v) n.nodeValue = nv; }
+  [].forEach.call(rootEl.querySelectorAll ? rootEl.querySelectorAll("[aria-label*='compu'],[title*='compu']") : [], function (e) { ["aria-label", "title"].forEach(function (a) { var v = e.getAttribute(a); if (v && /@compu/.test(v)) e.setAttribute(a, v.replace(re, nm)); }); });
+}
+/* para los juegos que dibujan los nombres en el canvas: "@usuario" o, en el torneo, el nombre del personaje */
+window.nombreVisible = function (u) { var nm = torneoRival(); return nm && /^compu\d*$/.test(String(u || "")) ? nm : "@" + u; };
+var nombrarPend = false;
+function nombrarTodo() { if (nombrarPend || torneoJugando == null) return; nombrarPend = true; setTimeout(function () { nombrarPend = false; ["on-gameroot", "bar-players", "bubbles"].forEach(function (id) { nombrarRival($(id)); }); }, 0); }
 function watchWins() {
   var root = $("on-gameroot"); if (!root || !window.MutationObserver) return;
+  new MutationObserver(function () { nombrarTodo(); }).observe(root, { childList: true, subtree: true, characterData: true });
   new MutationObserver(function (ms) { ms.forEach(function (m) { [].forEach.call(m.addedNodes, function (n) { if (n.nodeType !== 1) return; var ov = n.classList && n.classList.contains("g-over") ? n : n.querySelector && n.querySelector(".g-over"); if (!ov) return;
     var h = ov.querySelector("h3"), ht = h ? h.textContent : "", gano = !!(/gan(aste|amos|aron)|¡ganaron vos|primero/i.test(ht) && !/^gan[oó] /i.test(ht)); if (gano) confetti(ov);
     var res = gano ? "gano" : /empate/i.test(ht) ? "empate" : "perdio";

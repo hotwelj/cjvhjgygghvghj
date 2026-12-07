@@ -35,7 +35,7 @@ function esperar() { if (espera) return; espera = setTimeout(function () { esper
 function sonar(clave) {
   try {
     var a = new Audio("online/voces/_loc/" + clave + "_" + azar(clave, N[clave]) + ".mp3?v=" + VV);
-    a.volume = 0.9; cur = a; a.onended = a.onerror = function () { if (cur === a) cur = null; if (pend) esperar(); };
+    a.volume = 1; cur = a; a.onended = a.onerror = function () { if (cur === a) cur = null; if (pend) esperar(); };
     var p = a.play(); if (p && p.catch) p.catch(function () { if (cur === a) cur = null; });
     return true;
   } catch (e) { return false; }
@@ -48,7 +48,7 @@ window.Locutor._set({"gol":6,"encontra":2,"palo":3,"inicio":3,"final":3,"empate"
    Respeta el botón de silencio. Se apaga sola al terminar el partido o al salir. */
 (function (root) {
 "use strict";
-var ctx = null, gain = null, src = null, buf = {}, on = false, base = 0.22, mutIv = null, golN = 0, V = "1";
+var ctx = null, gain = null, src = null, buf = {}, on = false, base = 0.1, mutIv = null, golN = 0, V = "1";
 function mudo() { try { return localStorage.getItem("on_mute") === "1"; } catch (e) { return false; } }
 function cargar(nombre) {
   if (buf[nombre]) return buf[nombre];
@@ -63,14 +63,16 @@ function start() {
   gain = ctx.createGain(); gain.gain.value = 0; gain.connect(ctx.destination);
   cargar("hinchada_loop").then(function (b) { if (!b || !on) return; src = ctx.createBufferSource(); src.buffer = b; src.loop = true; src.connect(gain); src.start(); nivel(base, 1.5); });
   ["hinchada_gol_0", "hinchada_gol_1", "hinchada_gol_2"].forEach(cargar);
-  clearInterval(mutIv); mutIv = setInterval(function () { if (gain && on) { var want = mudo() ? 0 : base; if (Math.abs(gain.gain.value - want) > 0.05 && !golN) nivel(want, 0.3); } }, 800);
+  // la hinchada queda de fondo: cuando habla el relator baja todavía más, para que siempre se le entienda
+  clearInterval(mutIv); mutIv = setInterval(function () { if (gain && on) { var rel = root.Locutor && root.Locutor.ocupado && root.Locutor.ocupado(), want = mudo() ? 0 : rel ? base * 0.45 : base;
+    if (Math.abs(gain.gain.value - want) > 0.015 && !golN) nivel(want, rel ? 0.25 : 0.8); } }, 250);
 }
 function gol() {
   if (!on || !ctx || mudo()) return; golN++;
-  nivel(0.75, 0.25); setTimeout(function () { golN--; if (on) nivel(base, 3); }, 3500);
-  cargar("hinchada_gol_" + Math.floor(Math.random() * 3)).then(function (b) { if (!b || !on) return; var s = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = 0.9; s.buffer = b; s.connect(g); g.connect(ctx.destination); s.start(); });
+  nivel(0.3, 0.25); setTimeout(function () { golN--; if (on) nivel(base, 3); }, 3500);
+  cargar("hinchada_gol_" + Math.floor(Math.random() * 3)).then(function (b) { if (!b || !on) return; var s = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = 0.38; s.buffer = b; s.connect(g); g.connect(ctx.destination); s.start(); });
 }
-function fin() { if (!on) return; nivel(0.45, 0.4); setTimeout(function () { if (on) nivel(0, 4); }, 1500); setTimeout(stop, 6000); }
+function fin() { if (!on) return; nivel(0.2, 0.4); setTimeout(function () { if (on) nivel(0, 4); }, 1500); setTimeout(stop, 6000); }
 function stop() { on = false; clearInterval(mutIv); try { if (src) src.stop(); } catch (e) {} src = null; if (gain) { try { gain.disconnect(); } catch (e) {} gain = null; } }
 root.Hinchada = { start: start, gol: gol, fin: fin, stop: stop, sonando: function () { return on && !!src; } };
 })(window);

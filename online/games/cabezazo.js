@@ -561,7 +561,7 @@ View.prototype.player = function (ctx, p, i, ball, vx) {
   ctx.strokeStyle = shadeC(L.hair, 0.05); ctx.lineWidth = 3.5; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(ex - 9, ey - 14 + (kick ? 2 : 0)); ctx.lineTo(ex + 8, ey - 17 + (kick ? 5 : 0)); ctx.stroke();
   ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(hx + dir * 10, hy + 15, 7, kick ? 0 : 0.2, kick ? Math.PI : Math.PI - 0.2); if (kick) { ctx.fillStyle = "#7f1d1d"; ctx.fill(); } else ctx.stroke();
   // nombre
-  ctx.font = "800 14px Arial,sans-serif"; ctx.textAlign = "center"; var nm = "@" + L.name, tw = ctx.measureText(nm).width + 14;
+  ctx.font = "800 14px Arial,sans-serif"; ctx.textAlign = "center"; var nm = window.nombreVisible ? window.nombreVisible(L.name) : "@" + L.name, tw = ctx.measureText(nm).width + 14;
   ctx.fillStyle = i === this.my ? "rgba(253,224,71,.95)" : "rgba(2,6,23,.7)"; roundRect(ctx, hx - tw / 2, hy - HEAD_R - 36, tw, 22, 11); ctx.fill();
   ctx.fillStyle = i === this.my ? "#1c1917" : "#fff"; ctx.fillText(nm, hx, hy - HEAD_R - 25);
   if (i === this.my) { ctx.fillStyle = "rgba(253,224,71,.95)"; ctx.beginPath(); ctx.moveTo(hx - 6, hy - HEAD_R - 14); ctx.lineTo(hx + 6, hy - HEAD_R - 14); ctx.lineTo(hx, hy - HEAD_R - 7); ctx.fill(); }

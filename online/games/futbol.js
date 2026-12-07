@@ -4,21 +4,73 @@
 "use strict";
 
 /* ═════════ Física (pura, sin DOM) — la de Haxball: discos, misma aceleración, rozamiento y patada ═════════
-   Estadio "clásico": líneas a ±370 × ±170 del centro, arcos de 128 de ancho, círculo central de 75. */
-var W = 840, H = 400, CX = 420, MY = 200, FX0 = 50, FX1 = 790, FY0 = 30, FY1 = 370;
-var GY0 = MY - 64, GY1 = MY + 64, GD = 30, POST_R = 8, PR = 15, BR = 10, DT = 1 / 60;
-var ACC = 0.1, ACC_K = 0.07, DAMP_P = 0.96, DAMP_B = 0.99, KICK = 5, REACH = PR + BR + 4, CENTER_R = 75;
+   Los estadios son los 10 que trae Haxball, con sus mismas medidas (unidades de Haxball = píxeles de la cancha):
+   [nombre, ancho/2 total, alto/2 total, ancho/2 de la cancha, alto/2 de la cancha, medio arco, radio del saque, curva de las esquinas, (hockey) retroceso del arco] */
+var MAPS = {
+  classic: ["Classic", 420, 200, 370, 170, 64, 75, 0, 0], easy: ["Easy", 420, 200, 370, 170, 90, 75, 0, 0], small: ["Small", 420, 200, 320, 130, 55, 70, 0, 0],
+  big: ["Big", 600, 270, 550, 240, 80, 80, 0, 0], rounded: ["Rounded", 420, 200, 370, 170, 64, 75, 75, 0], hockey: ["Hockey", 420, 204, 398, 182, 68, 75, 100, 120],
+  bighockey: ["Big Hockey", 600, 270, 550, 240, 90, 75, 150, 160], bigeasy: ["Big Easy", 600, 270, 550, 240, 95, 80, 0, 0], bigrounded: ["Big Rounded", 600, 270, 550, 240, 80, 75, 100, 0],
+  huge: ["Huge", 750, 350, 700, 320, 100, 80, 0, 0]
+};
+var MAP_ORDER = ["classic", "easy", "small", "big", "rounded", "hockey", "bighockey", "bigeasy", "bigrounded", "huge"];
+var W, H, CX, MY, FX0, FX1, FY0, FY1, BX0, BX1, GY0, GY1, CENTER_R, CR = 0, HOCKEY = false, SPAWN = 277.5, SZ = "classic", WALLS = [];
+var GD = 30, POST_R = 8, PR = 15, BR = 10, DT = 1 / 60;
+var ACC = 0.1, ACC_K = 0.07, DAMP_P = 0.96, DAMP_B = 0.99, KICK = 5, REACH = PR + BR + 4;
 var B_P = 0.5, B_B = 0.5, B_WALL = 1, B_POST = 0.5, B_NET = 0.1;      // coeficientes de rebote (se multiplican de a dos, como en Haxball)
-var POSTS = [[FX0, GY0], [FX0, GY1], [FX1, GY0], [FX1, GY1]];
-/* tamaño de la cancha según cuántos juegan (como los estadios de Haxball): 1v1 clásica, 2v2 mediana, 3v3 o más grande */
-var SIZES = { 1: [840, 400, 64, 75], 2: [1040, 480, 74, 85], 3: [1240, 560, 84, 95] }, SZ = 1;
-function sizeFor(n) { return n <= 2 ? 1 : n <= 4 ? 2 : 3; }
-function setStadium(sz) {
-  var S = SIZES[sz] || SIZES[1]; SZ = SIZES[sz] ? sz : 1;
-  W = S[0]; H = S[1]; CX = W / 2; MY = H / 2; FX0 = 50; FX1 = W - 50; FY0 = 30; FY1 = H - 30; GY0 = MY - S[2]; GY1 = MY + S[2]; CENTER_R = S[3];
-  POSTS.length = 0; POSTS.push([FX0, GY0], [FX0, GY1], [FX1, GY0], [FX1, GY1]);
-  if (typeof core !== "undefined") Object.assign(core, { W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, SZ: SZ });
+var POSTS = [];
+function sizeFor(n) { return n <= 2 ? "classic" : n <= 6 ? "big" : "huge"; }          // "automática": según cuántos juegan
+/* la red del arco, como en Haxball: caja de 22 de fondo con las esquinas redondeadas (radio 22), atrás de los postes.
+   En los estadios normales solo frena la pelota; en los de hockey frena a todos */
+function addNet(x, d, gh, mask) {
+  var fx = x + 8 * d, bx = x + 30 * d;
+  WALLS.push({ t: "l", x0: bx, y0: MY - gh + 22, x1: bx, y1: MY + gh - 22, b: B_NET, m: mask });
+  [-1, 1].forEach(function (s) {
+    var cy = MY + s * (gh - 22), a0 = s < 0 ? -Math.PI / 2 : 0, a1 = s < 0 ? 0 : Math.PI / 2;
+    if (d < 0) { a0 = s < 0 ? Math.PI : Math.PI / 2; a1 = s < 0 ? Math.PI * 1.5 : Math.PI; }
+    WALLS.push({ t: "a", cx: fx, cy: cy, r: 22, a0: a0, a1: a1, b: B_NET, m: mask });
+  });
 }
+function setStadium(key) {
+  if (typeof key === "number") key = { 1: "classic", 2: "big", 3: "huge" }[key];
+  var S = MAPS[key] || MAPS.classic; SZ = MAPS[key] ? key : "classic";
+  W = S[1] * 2; H = S[2] * 2; CX = S[1]; MY = S[2]; BX0 = CX - S[3]; BX1 = CX + S[3]; FY0 = MY - S[4]; FY1 = MY + S[4];
+  HOCKEY = S[8] > 0; var gx = S[3] - S[8]; FX0 = CX - gx; FX1 = CX + gx; GY0 = MY - S[5]; GY1 = MY + S[5]; CENTER_R = S[6]; CR = S[7];
+  SPAWN = Math.min(400, 0.75 * gx);
+  POSTS.length = 0; POSTS.push([FX0, GY0], [FX0, GY1], [FX1, GY0], [FX1, GY1]);
+  WALLS = [];
+  if (!HOCKEY) {   // líneas de fondo (solo para la pelota), salvo la boca del arco
+    [BX0, BX1].forEach(function (x) { WALLS.push({ t: "l", x0: x, y0: FY0, x1: x, y1: GY0, b: B_WALL, m: 1 }); WALLS.push({ t: "l", x0: x, y0: GY1, x1: x, y1: FY1, b: B_WALL, m: 1 }); });
+  }
+  if (CR > 0) [[BX0 + CR, FY0 + CR, Math.PI, Math.PI * 1.5], [BX1 - CR, FY0 + CR, -Math.PI / 2, 0], [BX1 - CR, FY1 - CR, 0, Math.PI / 2], [BX0 + CR, FY1 - CR, Math.PI / 2, Math.PI]].forEach(function (c) {
+    WALLS.push({ t: "a", cx: c[0], cy: c[1], r: CR, a0: c[2], a1: c[3], b: B_WALL, m: 1 });                          // esquinas redondeadas
+  });
+  addNet(FX0, -1, S[5], HOCKEY ? 3 : 1); addNet(FX1, 1, S[5], HOCKEY ? 3 : 1);
+  if (typeof core !== "undefined") Object.assign(core, { W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, BX0: BX0, BX1: BX1, MY: MY, CX: CX, GY0: GY0, GY1: GY1, SZ: SZ, CENTER_R: CENTER_R, HOCKEY: HOCKEY });
+}
+setStadium("classic");
+/* choque de un disco contra una pared (segmento recto o arco), de los dos lados, como los segmentos de Haxball. Devuelve la fuerza */
+function wallHit(o, r, s, e) {
+  var nx, ny, dist;
+  if (s.t === "l") {
+    var dx = s.x1 - s.x0, dy = s.y1 - s.y0, L2 = dx * dx + dy * dy, u = ((o.x - s.x0) * dx + (o.y - s.y0) * dy) / L2;
+    if (u < 0 || u > 1) return 0;
+    var L = Math.sqrt(L2); nx = -dy / L; ny = dx / L; dist = (o.x - s.x0) * nx + (o.y - s.y0) * ny;
+    if (dist < 0) { dist = -dist; nx = -nx; ny = -ny; }
+    if (dist >= r) return 0;
+  } else {
+    var ax = o.x - s.cx, ay = o.y - s.cy, ad = Math.sqrt(ax * ax + ay * ay) || 1, an = Math.atan2(ay, ax);
+    while (an < s.a0) an += Math.PI * 2; while (an > s.a0 + Math.PI * 2) an -= Math.PI * 2;
+    if (an > s.a1) return 0;
+    nx = ax / ad; ny = ay / ad; dist = ad - s.r;
+    if (dist < 0) { dist = -dist; nx = -nx; ny = -ny; }
+    if (dist >= r) return 0;
+  }
+  o.x += nx * (r - dist); o.y += ny * (r - dist);
+  var vn = o.vx * nx + o.vy * ny; if (vn >= 0) return 0;
+  o.vx -= (1 + e) * vn * nx; o.vy -= (1 + e) * vn * ny; return -vn;
+}
+/* cruce de la línea de gol por el centro de la pelota (así cuenta Haxball el gol) */
+function crossed(x0, y0, x1, y1, gx) { if ((x0 - gx) * (x1 - gx) > 0 || x0 === x1) return false; var y = y0 + (y1 - y0) * (gx - x0) / (x1 - x0); return y > GY0 && y < GY1; }
 var NICKS = ["Rulo", "Pocha", "Tano", "Mecha", "Chelo", "Pipa", "Toto", "Luli"];
 
 function rnd() { if (root.crypto && root.crypto.getRandomValues) { var a = new Uint32Array(1); root.crypto.getRandomValues(a); return a[0] / 4294967296; } return Math.random(); }
@@ -27,13 +79,11 @@ function newWorld(teams) {
   teams.forEach(function (tm) { w.players.push({ team: tm, x: 0, y: 0, vx: 0, vy: 0, inp: 0, kc: 0, kcSeen: 0, armed: false, charge: 0, kickCd: 0, kickFx: 0, acc: 1 }); });
   resetPositions(w, 0); return w;
 }
-function resetPositions(w, koTeam) {                     // como en Haxball: cada equipo en su mitad, en fila frente a su arco
-  var cnt = [0, 0], tot = [0, 0];
-  w.players.forEach(function (p) { tot[p.team]++; });
+function resetPositions(w, koTeam) {                     // como en Haxball: cada equipo a la misma distancia del medio, en fila (0, +55, -55, +110…)
+  var cnt = [0, 0];
   w.players.forEach(function (p) {
-    var k = cnt[p.team]++, n = tot[p.team], side = p.team === 0 ? -1 : 1;
-    var sx = (FX1 - FX0) / 740, sy = (FY1 - FY0) / 340, lane = (n === 1 ? 0 : (k - (n - 1) / 2) * (n === 2 ? 110 : 95)) * sy, depth = (n === 1 ? 170 : k === 0 ? 120 : 210) * sx;
-    p.x = CX + side * depth; p.y = MY + lane; p.vx = p.vy = 0; p.armed = false; p.kickCd = 0;
+    var q = cnt[p.team]++, side = p.team === 0 ? -1 : 1, h = (q + 1) >> 1; if (!(q & 1)) h = -h;
+    p.x = CX + side * SPAWN; p.y = Math.max(PR, Math.min(H - PR, MY + 55 * h)); p.vx = p.vy = 0; p.armed = false; p.kickCd = 0;
   });
   w.ball.x = CX; w.ball.y = MY; w.ball.vx = w.ball.vy = 0; w.ko = koTeam; w.koFree = false;
 }
@@ -65,30 +115,41 @@ function step(w, ph) {
     p.vx = (p.vx + ax * acc) * DAMP_P; p.vy = (p.vy + ay * acc) * DAMP_P; p.x += p.vx; p.y += p.vy;
     if (p.tap > 0) p.tap -= DT; if (p.kickCd > 0) p.kickCd -= DT; if (p.kickFx > 0) p.kickFx -= DT;
     p.charge = kicking ? 1 : 0;
-    // los jugadores pueden salir de las líneas pero no del estadio ni meterse en el arco
+    // los jugadores pueden salir de las líneas (y meterse en el arco, como en Haxball) pero no del estadio
     if (p.x < PR) { p.x = PR; p.vx = 0; } if (p.x > W - PR) { p.x = W - PR; p.vx = 0; } if (p.y < PR) { p.y = PR; p.vy = 0; } if (p.y > H - PR) { p.y = H - PR; p.vy = 0; }
-    if (p.x < FX0 && p.y > GY0 && p.y < GY1) { p.x = FX0; p.vx = Math.max(0, p.vx); }
-    if (p.x > FX1 && p.y > GY0 && p.y < GY1) { p.x = FX1; p.vx = Math.min(0, p.vx); }
-    // saque: hasta que alguien toque, cada uno en su mitad y el rival afuera del círculo
+    // saque, como en Haxball: hasta que alguien toque, nadie cruza la mitad; el que saca puede meterse en el círculo, el otro ni lo pisa
     if (ph === "play" && !w.koFree) {
-      if (p.team === 0) p.x = Math.min(p.x, CX - (p.team === w.ko ? 0 : PR)); else p.x = Math.max(p.x, CX + (p.team === w.ko ? 0 : PR));
-      if (p.team !== w.ko) { var cx = p.x - CX, cy = p.y - MY, cd = Math.sqrt(cx * cx + cy * cy) || 1; if (cd < CENTER_R + PR) { p.x = CX + cx / cd * (CENTER_R + PR); p.y = MY + cy / cd * (CENTER_R + PR); } }
+      var sd = p.team === 0 ? -1 : 1, cx = p.x - CX, cy = p.y - MY, cd = Math.sqrt(cx * cx + cy * cy) || 1;
+      if (p.team !== w.ko) {
+        if (cx * sd < PR) p.x = CX + sd * PR;
+        cx = p.x - CX; cd = Math.sqrt(cx * cx + cy * cy) || 1; if (cd < CENTER_R + PR) { p.x = CX + cx / cd * (CENTER_R + PR); p.y = MY + cy / cd * (CENTER_R + PR); }
+      } else if (cx * sd < PR) {
+        if (Math.abs(cy) < CENTER_R - PR) { var lim = CENTER_R - PR; if (cd > lim) { p.x = CX + cx / cd * lim; p.y = MY + cy / cd * lim; } }
+        else p.x = CX + sd * PR;
+      }
     }
     if (ph === "count") { p.vx *= 0.5; p.vy *= 0.5; }
   }
   for (i = 0; i < ps.length; i++) for (j = i + 1; j < ps.length; j++) collide(ps[i], ps[j], PR, PR, 0.5, 0.5, B_P * B_P);
+  for (i = 0; i < ps.length; i++) for (j = 0; j < WALLS.length; j++) if (WALLS[j].m & 2) wallHit(ps[i], PR, WALLS[j], WALLS[j].b * B_P);
   // pelota
   if (b.spin) { var cs0 = Math.cos(b.spin), sn0 = Math.sin(b.spin), nvx = b.vx * cs0 - b.vy * sn0; b.vy = b.vx * sn0 + b.vy * cs0; b.vx = nvx; b.spin *= 0.982; if (Math.abs(b.spin) < 0.0005 || b.vx * b.vx + b.vy * b.vy < 0.5) b.spin = 0; }
-  b.vx *= DAMP_B; b.vy *= DAMP_B; b.x += b.vx; b.y += b.vy;
-  var e = B_B * B_WALL, hard = Math.sqrt(b.vx * b.vx + b.vy * b.vy) > 3;
-  if (b.y - BR < FY0) { b.y = FY0 + BR; b.vy = Math.abs(b.vy) * e; if (hard) pushEv(w, "wall"); }
-  if (b.y + BR > FY1) { b.y = FY1 - BR; b.vy = -Math.abs(b.vy) * e; if (hard) pushEv(w, "wall"); }
-  if (b.x - BR < FX0 && b.x > FX0 - BR && !inMouth(b.y)) { b.x = FX0 + BR; b.vx = Math.abs(b.vx) * e; if (hard) pushEv(w, "wall"); }
-  if (b.x + BR > FX1 && b.x < FX1 + BR && !inMouth(b.y)) { b.x = FX1 - BR; b.vx = -Math.abs(b.vx) * e; if (hard) pushEv(w, "wall"); }
-  // adentro del arco: la red casi no rebota
-  var en = B_B * B_NET;
-  if (b.x < FX0) { if (b.x - BR < FX0 - GD) { b.x = FX0 - GD + BR; b.vx = Math.abs(b.vx) * en; } if (b.y - BR < GY0) { b.y = GY0 + BR; b.vy = Math.abs(b.vy) * en; } if (b.y + BR > GY1) { b.y = GY1 - BR; b.vy = -Math.abs(b.vy) * en; } }
-  if (b.x > FX1) { if (b.x + BR > FX1 + GD) { b.x = FX1 + GD - BR; b.vx = -Math.abs(b.vx) * en; } if (b.y - BR < GY0) { b.y = GY0 + BR; b.vy = Math.abs(b.vy) * en; } if (b.y + BR > GY1) { b.y = GY1 - BR; b.vy = -Math.abs(b.vy) * en; } }
+  var bx0 = b.x, by0 = b.y;
+  b.vx *= DAMP_B; b.vy *= DAMP_B;
+  var e = B_B * B_WALL, hard = Math.sqrt(b.vx * b.vx + b.vy * b.vy) > 3, sub = Math.max(1, Math.ceil(Math.sqrt(b.vx * b.vx + b.vy * b.vy) / 6));
+  // la pelota se mueve en pasitos para que, aunque vaya muy rápido, nunca atraviese una pared
+  for (var q = 0; q < sub; q++) {
+    b.x += b.vx / sub; b.y += b.vy / sub;
+    // arriba y abajo (y en hockey también los fondos) son paredes; los fondos de los otros estadios, salvo la boca del arco
+    if (b.y - BR < FY0) { b.y = FY0 + BR; b.vy = Math.abs(b.vy) * e; if (hard) pushEv(w, "wall"); }
+    if (b.y + BR > FY1) { b.y = FY1 - BR; b.vy = -Math.abs(b.vy) * e; if (hard) pushEv(w, "wall"); }
+    if (HOCKEY) {
+      if (b.x - BR < BX0) { b.x = BX0 + BR; b.vx = Math.abs(b.vx) * e; if (hard) pushEv(w, "wall"); }
+      if (b.x + BR > BX1) { b.x = BX1 - BR; b.vx = -Math.abs(b.vx) * e; if (hard) pushEv(w, "wall"); }
+    }
+    for (j = 0; j < WALLS.length; j++) if (WALLS[j].m & 1) { var fw = wallHit(b, BR, WALLS[j], WALLS[j].b * B_B); if (fw > 3 && WALLS[j].b >= 1) pushEv(w, "wall"); }
+  }
+  if (!HOCKEY) { if (b.x < BX0 - GD - 40) b.x = BX0 - GD; if (b.x > BX1 + GD + 40) b.x = BX1 + GD; }   // por las dudas: nunca se escapa del estadio
   POSTS.forEach(function (q) { var f = collide({ x: q[0], y: q[1], vx: 0, vy: 0 }, b, POST_R, BR, 0, 1, B_POST * B_B); if (f > 2) pushEv(w, "post"); ps.forEach(function (pl) { collide({ x: q[0], y: q[1], vx: 0, vy: 0 }, pl, POST_R, PR, 0, 1, B_POST * B_P); }); });
   // jugadores contra la pelota, y patadas
   var off = Math.floor(rnd() * ps.length);
@@ -113,12 +174,12 @@ function step(w, ph) {
     if (Math.abs(p.vx * (b.y - p.y) - p.vy * (b.x - p.x)) > 1) p.lastSide = (p.vx * -(b.y - p.y) + p.vy * (b.x - p.x)) > 0 ? 1 : -1;
   }
   var sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy); if (sp > 22) { b.vx *= 22 / sp; b.vy *= 22 / sp; }
-  if (b.x + BR < FX0 && inMouth(b.y)) return 1;                  // la pelota entera pasó la línea
-  if (b.x - BR > FX1 && inMouth(b.y)) return 0;
+  if (crossed(bx0, by0, b.x, b.y, FX0) && b.x < bx0) return 1;     // el centro de la pelota cruzó la línea de gol (como cuenta Haxball)
+  if (crossed(bx0, by0, b.x, b.y, FX1) && b.x > bx0) return 0;
   return -1;
 }
 function touch(w, i) { w.lastTouch = i; if (!w.koFree) { w.koFree = true; } }
-var core = { setStadium: setStadium, sizeFor: sizeFor, SZ: SZ, W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, PR: PR, BR: BR, REACH: REACH, newWorld: newWorld, step: step, resetPositions: resetPositions, kickImpulse: kickImpulse };
+var core = { rodeo: function () { return rodeo.apply(null, arguments); }, MAPS: MAPS, MAP_ORDER: MAP_ORDER, setStadium: setStadium, sizeFor: sizeFor, SZ: SZ, W: W, H: H, FX0: FX0, FX1: FX1, FY0: FY0, FY1: FY1, MY: MY, GY0: GY0, GY1: GY1, PR: PR, BR: BR, REACH: REACH, newWorld: newWorld, step: step, resetPositions: resetPositions, kickImpulse: kickImpulse };
 
 /* ═════════ Compus (las maneja el host) ═════════
    Piensan como un jugador de Haxball:
@@ -153,7 +214,7 @@ function ballPath(b, n) {
     if (sp) { var c = Math.cos(sp), s = Math.sin(sp), nx = vx * c - vy * s; vy = vx * s + vy * c; vx = nx; sp *= 0.982; }
     vx *= DAMP_B; vy *= DAMP_B; x += vx; y += vy;
     if (y - BR < FY0) { y = FY0 + BR; vy = Math.abs(vy) * 0.5; } if (y + BR > FY1) { y = FY1 - BR; vy = -Math.abs(vy) * 0.5; }
-    if (!inMouth(y)) { if (x - BR < FX0) { x = FX0 + BR; vx = Math.abs(vx) * 0.5; } if (x + BR > FX1) { x = FX1 - BR; vx = -Math.abs(vx) * 0.5; } }
+    if (HOCKEY || !inMouth(y)) { if (x - BR < BX0) { x = BX0 + BR; vx = Math.abs(vx) * 0.5; } if (x + BR > BX1) { x = BX1 - BR; vx = -Math.abs(vx) * 0.5; } }
     out.push({ x: x, y: y, vx: vx, vy: vy });
   }
   return out;
@@ -166,11 +227,31 @@ function segClear(ax, ay, bx, by, others, pad) {     // ¿hay algún rival cerca
   for (var k = 0; k < others.length; k++) { var o = others[k], t = ((o.x - ax) * dx + (o.y - ay) * dy) / L2; if (t < 0.04 || t > 1) continue; if (Math.hypot(o.x - (ax + dx * t), o.y - (ay + dy * t)) < pad) return false; }
   return true;
 }
+/* hockey: los arcos son cajas que no se atraviesan; si el camino choca con una, pasa por la esquina que más le convenga */
+function cruzaCaja(ax, ay, bx, by, x0, x1, y0, y1) {
+  var t0 = 0, t1 = 1, dx = bx - ax, dy = by - ay, P = [-dx, dx, -dy, dy], Q = [ax - x0, x1 - ax, ay - y0, y1 - ay];
+  for (var i = 0; i < 4; i++) { if (P[i] === 0) { if (Q[i] < 0) return false; continue; } var r = Q[i] / P[i]; if (P[i] < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } }
+  return t0 < t1;
+}
+function rodeo(mx, my, tx, ty) {
+  var best = null;
+  [[FX0, -1], [FX1, 1]].forEach(function (g) {
+    if (best) return; var gx = g[0], d = g[1], pad = PR - 4, x0 = Math.min(gx, gx + 30 * d) - pad, x1 = Math.max(gx, gx + 30 * d) + pad, y0 = GY0 - pad, y1 = GY1 + pad;
+    var inside = mx > Math.min(gx, gx + 30 * d) && mx < Math.max(gx, gx + 30 * d) && my > GY0 && my < GY1;
+    if (inside) { if (!(tx > Math.min(gx, gx + 30 * d) && tx < Math.max(gx, gx + 30 * d) && ty > GY0 && ty < GY1)) best = [gx - d * 40, Math.max(GY0 + 25, Math.min(GY1 - 25, my))]; return; }   // adentro del arco: sale por la boca
+    if (tx > x0 && tx < x1 && ty > y0 && ty < y1) { var dl = [tx - x0, x1 - tx, ty - y0, y1 - ty], mi = dl.indexOf(Math.min.apply(null, dl)); if (mi === 0) tx = x0 - 1; else if (mi === 1) tx = x1 + 1; else if (mi === 2) ty = y0 - 1; else ty = y1 + 1; best = [tx, ty]; }   // un punto metido en el arco: el más cercano afuera
+    if (!cruzaCaja(mx, my, tx, ty, x0, x1, y0, y1)) return;
+    var m = 1e9; [[x0 - 16, y0 - 16], [x1 + 16, y0 - 16], [x0 - 16, y1 + 16], [x1 + 16, y1 + 16]].forEach(function (c) {
+      if (cruzaCaja(mx, my, c[0], c[1], x0 + 1, x1 - 1, y0 + 1, y1 - 1)) return; if (Math.hypot(c[0] - mx, c[1] - my) < 12) return; var L = Math.hypot(c[0] - mx, c[1] - my) + Math.hypot(tx - c[0], ty - c[1]) + (cruzaCaja(c[0], c[1], tx, ty, x0 + 1, x1 - 1, y0 + 1, y1 - 1) ? 1e4 : 0); if (L < m) { m = L; best = c; } });
+  });
+  return best;
+}
 Cpu.prototype.think = function (w, team) {
   var c = this.c, me = w.players[this.i], b = w.ball, self = this;
   if (++this.tick % c.every === 0) this.decide(w, team);
   // control fino todos los ticks: ir al objetivo frenando al llegar
   var ex = this.tx - me.x, ey = this.ty - me.y, dist = Math.hypot(ex, ey);
+  if (HOCKEY) { var wp = rodeo(me.x, me.y, this.tx, this.ty); if (wp) { ex = wp[0] - me.x; ey = wp[1] - me.y; dist = Math.max(40, Math.hypot(ex, ey)); } }
   POSTS.forEach(function (q) { var qx = q[0] - me.x, qy = q[1] - me.y, qd = Math.hypot(qx, qy), el = Math.hypot(ex, ey) || 1;
     if (qd < PR + POST_R + 20 && qd < el && (qx * ex + qy * ey) / (qd * el) > 0.3) { var sd = (ex * qy - ey * qx) > 0 ? -1 : 1; ex = -qy / qd * sd * 40 - qx / qd * 8; ey = qx / qd * sd * 40 - qy / qd * 8; dist = 40; } });
   var want = Math.min(this.charge ? VMAX * 0.45 : VMAX, dist * 0.09 + (this.rush ? 1.2 : 0.2)), dvx = dist ? ex / dist * want - me.vx : -me.vx, dvy = dist ? ey / dist * want - me.vy : -me.vy, inp = 0, dz = 0.12;
@@ -217,6 +298,10 @@ Cpu.prototype.decide = function (w, team) {
     if (mode === "despeje") { ax = ix + dir * 260; ay = iy < MY ? FY0 + 30 : FY1 - 30; }
     // pelota pegada a una línea: primero sacarla al medio
     if (Math.min(iy - FY0, FY1 - iy) < BR + 14) { ax = ix + dir * 90; ay = MY + (iy < MY ? 1 : -1) * 120; mode = mode === "tiro" ? "gambeta" : mode; }
+    // hockey: si la pelota quedó detrás de un arco, primero la saca por el costado del poste y después la trae para adelante
+    if (HOCKEY && Math.abs(ix - CX) > FX1 - CX + 4) { var gxN = ix < CX ? FX0 : FX1, inw = ix < CX ? 1 : -1, up = iy < MY ? -1 : 1;
+      if (Math.abs(iy - MY) < (GY1 - GY0) / 2 + 30) { ax = ix + inw * 10; ay = MY + up * ((GY1 - GY0) / 2 + 80); } else { ax = gxN + inw * 140; ay = iy - up * 20; }
+      mode = "gambeta"; }
     var ux = ax - ix, uy = ay - iy, ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
     var behind = { x: ix - ux * (PR + BR + 3), y: iy - uy * (PR + BR + 3) };
     var tox = ix - me.x, toy = iy - me.y, tol = Math.hypot(tox, toy) || 1, align = (tox * ux + toy * uy) / tol;
@@ -281,7 +366,7 @@ Host.prototype.start = function () {
   else if (o.relleno) { var per = Math.max(o.por || 2, Math.ceil(humans.length / 2)), cnt = [0, 0]; teams.forEach(function (x) { cnt[x]++; }); addBots(0, per - cnt[0]); addBots(1, per - cnt[1]); }
   if (teams.indexOf(1) < 0) addBots(1, 1); if (teams.indexOf(0) < 0) addBots(0, 1);   // nunca un equipo vacío
   this.names = names; this.teams = teams; this.cpuIdx = cpus;
-  setStadium(sizeFor(teams.length)); this.sz = SZ;
+  setStadium(MAPS[o.cancha] ? o.cancha : sizeFor(teams.length)); this.sz = SZ;   // el estadio elegido (o automático según cuántos juegan)
   this.w = newWorld(teams); this.w.power = !!o.power; this.w.comba = !!o.comba;
   this.cpus = cpus.map(function (i) { return new Cpu(i, teams[i], self.dif); });
   this.ph = "count"; this.phT = 3; this.el = 0; this.ot = 0; this.goldenOn = false; this.paused = null; this.n = 0; this.over = null; this.scorer = -1; this.acc = 0; this.last = now(); this.goalBy = -1; this.stats = names.map(function () { return { g: 0, k: 0 }; });
@@ -433,26 +518,43 @@ View.prototype.state = function () {
   if (Math.abs(a.s.b[0] - c.s.b[0]) > 200) f = 1;
   return { b: [L(a.s.b[0], c.s.b[0]), L(a.s.b[1], c.s.b[1]), c.s.b[2], c.s.b[3]], p: c.s.p.map(function (p, k) { var q = a.s.p[k] || p; return [L(q[0], p[0]), L(q[1], p[1]), p[2], p[3], p[4]]; }), s: this.last };
 };
+/* textura como la de Haxball (pasto o cemento): ruido suave de un mismo color, sin franjas. Se arma una vez */
+function texture(base, amp, seed) {
+  var c = document.createElement("canvas"); c.width = c.height = 64; var g = c.getContext("2d"), img = g.createImageData(64, 64), d = img.data, s = seed;
+  var B = [parseInt(base.slice(1, 3), 16), parseInt(base.slice(3, 5), 16), parseInt(base.slice(5, 7), 16)];
+  for (var i = 0; i < 64 * 64; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; var n = ((s >> 8) % 1000) / 1000 - 0.5, k = n * amp; d[i * 4] = B[0] + k; d[i * 4 + 1] = B[1] + k * 1.15; d[i * 4 + 2] = B[2] + k * 0.8; d[i * 4 + 3] = 255; }
+  g.putImageData(img, 0, 0); return c;
+}
+function rrect(g, x, y, w, h, r) { r = Math.min(r || 0, w / 2, h / 2); g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 View.prototype.drawPitch = function (ctx) {
-  // estadio clásico: pasto a franjas, líneas verde clarito, círculo central y nada más (se dibuja una vez)
-  if (!this.grass) {
-    var c = document.createElement("canvas"), k = Math.min(2, (this.cv.width / W) || 1); c.width = W * k; c.height = H * k; var g = c.getContext("2d"); g.scale(k, k);
-    g.fillStyle = "#718C5A"; g.fillRect(0, 0, W, H);
-    for (var s2 = 0; s2 * 68 < W; s2++) if (s2 % 2) { g.fillStyle = "#6A8553"; g.fillRect(CX - 34 + (s2 - Math.ceil(W / 136)) * 68, 0, 68, H); }
-    g.strokeStyle = "#C7E6BD"; g.lineWidth = 3; g.lineCap = "round";
-    g.beginPath(); g.moveTo(FX0, GY0); g.lineTo(FX0, FY0); g.lineTo(FX1, FY0); g.lineTo(FX1, GY0); g.moveTo(FX1, GY1); g.lineTo(FX1, FY1); g.lineTo(FX0, FY1); g.lineTo(FX0, GY1); g.stroke();
-    g.beginPath(); g.moveTo(CX, FY0); g.lineTo(CX, FY1); g.stroke(); g.beginPath(); g.arc(CX, MY, CENTER_R, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = "rgba(199,230,189,.55)"; g.beginPath(); g.moveTo(FX0, GY0); g.lineTo(FX0, GY1); g.moveTo(FX1, GY0); g.lineTo(FX1, GY1); g.stroke();   // línea de gol, más suave
-    this.grass = c;
+  // el fondo del estadio, igual que Haxball: pasto verde (#718C5A) con líneas verde clarito, o el cemento del hockey con líneas amarillas
+  if (!this.grass || this.grassKey !== SZ) {
+    var c = document.createElement("canvas"), k = Math.min(2, (this.cv.width / W) || 1); c.width = Math.round(W * k); c.height = Math.round(H * k); var g = c.getContext("2d"); g.scale(k, k);
+    var fx = BX0, fy = FY0, fw = BX1 - BX0, fh = FY1 - FY0;
+    if (!HOCKEY) {
+      g.fillStyle = "#718C5A"; g.fillRect(0, 0, W, H);
+      g.fillStyle = g.createPattern(texture("#718C5A", 9, 7), "repeat"); rrect(g, fx, fy, fw, fh, CR); g.fill();
+      g.strokeStyle = "#C7E6BD"; g.lineWidth = 3; rrect(g, fx, fy, fw, fh, CR); g.stroke();
+      g.beginPath(); g.moveTo(CX, fy); g.lineTo(CX, FY1); g.stroke(); g.beginPath(); g.arc(CX, MY, CENTER_R, 0, Math.PI * 2); g.stroke();
+    } else {
+      g.fillStyle = g.createPattern(texture("#4d4d4d", 14, 3), "repeat"); g.fillRect(0, 0, W, H);
+      g.fillStyle = g.createPattern(texture("#7b7b7b", 12, 11), "repeat"); rrect(g, fx, fy, fw, fh, CR); g.fill();
+      g.strokeStyle = "#E9CC6E"; g.lineWidth = 3; rrect(g, fx, fy, fw, fh, CR); g.stroke();
+      g.setLineDash([15, 15]); g.beginPath(); g.moveTo(CX, fy); g.lineTo(CX, FY1); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = "#85ACF3"; g.beginPath(); g.arc(CX, MY, CENTER_R, -Math.PI / 2, Math.PI / 2, false); g.moveTo(FX1, fy); g.lineTo(FX1, FY1); g.stroke();
+      g.strokeStyle = "#E18977"; g.beginPath(); g.arc(CX, MY, CENTER_R, -Math.PI / 2, Math.PI / 2, true); g.moveTo(FX0, fy); g.lineTo(FX0, FY1); g.stroke();
+    }
+    this.grass = c; this.grassKey = SZ;
   }
   ctx.drawImage(this.grass, 0, 0, W, H);
 };
-View.prototype.drawGoal = function (ctx, side) {             // red curva negra detrás de los postes, como en el clásico
-  var x = side ? FX1 : FX0, dd = side ? 1 : -1;
-  ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, GY0); ctx.bezierCurveTo(x + dd * GD * 1.35, GY0, x + dd * GD * 1.35, GY1, x, GY1); ctx.stroke();
-  [GY0, GY1].forEach(function (y) { ctx.fillStyle = side ? "#CCCCFF" : "#FFCCCC"; ctx.beginPath(); ctx.arc(x, y, POST_R, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.stroke(); });
+View.prototype.drawGoal = function (ctx, side) {             // la red negra (caja con esquinas redondeadas) y los dos postes, como en Haxball
+  var x = side ? FX1 : FX0, d = side ? 1 : -1, fx = x + 8 * d, bx = x + 30 * d, gh = (GY1 - GY0) / 2;
+  ctx.strokeStyle = "#000"; ctx.lineWidth = 3; ctx.beginPath();
+  ctx.moveTo(fx, GY0); ctx.arcTo(bx, GY0, bx, GY0 + 22, 22); ctx.lineTo(bx, GY1 - 22); ctx.arcTo(bx, GY1, fx, GY1, 22); ctx.lineTo(fx, GY1); ctx.stroke();
+  var self = this; [GY0, GY1].forEach(function (y) { self.disc(ctx, x, y, POST_R, side ? "#CCCCFF" : "#FFCCCC", "#000", 2); });
 };
-View.prototype.disc = function (ctx, x, y, r, fill, stroke, lw) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.beginPath(); ctx.arc(x, y, r - lw / 2 + 1, 0, Math.PI * 2); ctx.stroke(); };
+View.prototype.disc = function (ctx, x, y, r, fill, stroke, lw) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); };
 View.prototype.draw = function () {
   var ctx = this.ctx, sc = this.scale || 1, st = this.state(), self = this, d = this.last; if (!ctx) return;
   ctx.setTransform(sc, 0, 0, sc, 0, 0);
@@ -464,10 +566,11 @@ View.prototype.draw = function () {
     var t = d.teams ? d.teams[i] : i % 2, T = TEAM[t], me = i === self.my, x = p[0], y = p[1], kick = p[2] >= 0;
     var ch = (p[4] || 0) / 10, col = T.c;
     if (ch > 0) { col = mixC(T.c, "#ff1f1f", Math.min(1, ch * 1.05)); maxC = Math.max(maxC, ch); }          // se va poniendo rojo mientras carga
+    if (me) { ctx.strokeStyle = "rgba(255,255,255,.3)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, 25, 0, Math.PI * 2); ctx.stroke(); }   // el aro blanco de "este sos vos", como en Haxball
     self.disc(ctx, x, y, PR, col, kick ? "#fff" : "#000", 2);
     if (ch > 0) { ctx.strokeStyle = ch >= 1 ? "rgba(255,40,40," + (0.6 + 0.4 * Math.abs(Math.sin(performance.now() / 90))) + ")" : "rgba(255,90,60,.9)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, PR + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch); ctx.stroke(); }
-    var nm = d.names ? d.names[i] : "", bot = d.cpu && d.cpu.indexOf(i) > -1;
-    ctx.fillStyle = "#fff"; ctx.font = "bold 15px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(me ? "★" : (nm || "?").charAt(0).toUpperCase(), x, y + 1);
+    var nm = d.names ? d.names[i] : "", bot = d.cpu && d.cpu.indexOf(i) > -1; if (window.nombreVisible) { var nv = window.nombreVisible(nm); if (nv.charAt(0) !== "@") { nm = nv; bot = false; } }
+    ctx.fillStyle = "#fff"; ctx.font = "900 16px 'Arial Black',Arial,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText((nm || "?").charAt(0).toUpperCase(), x, y + 1);
     ctx.font = "12px Arial"; ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.fillText(nm + (bot ? " 🤖" : ""), x + 1, y + PR + 11); ctx.fillStyle = "#fff"; ctx.fillText(nm + (bot ? " 🤖" : ""), x, y + PR + 10);
   });
   // pelota blanca con borde negro

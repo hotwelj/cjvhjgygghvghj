@@ -350,7 +350,17 @@ LocalRoom.prototype.sendTo = function (user, d) {
 LocalRoom.prototype.broadcast = function (d) { for (var i = 0; i < this.players.length; i++) this.sendTo(this.players[i].u, d); };
 LocalRoom.prototype._hostIn = function (from, d) { if (this.onHostMsg && this.state !== "closed") { try { this.onHostMsg(from, d); } catch (e) { console.error("[net] onHostMsg", e); } } };
 LocalRoom.prototype.send = function (d) { var self = this, copy = JSON.stringify(d); Promise.resolve().then(function () { self._hostIn(self.me, JSON.parse(copy)); }); return true; };
-LocalRoom.prototype.botAct = function (user, d, ms) { var self = this, copy = JSON.stringify(d); this._later(function () { self._hostIn(user, JSON.parse(copy)); }, ms || 0); };
+LocalRoom.prototype.botAct = function (user, d, ms, voz) {
+  var self = this, copy = JSON.stringify(d), t0 = Date.now(), quieto = 0;
+  // en los juegos con voces (truco), la compu espera a que nadie esté hablando antes de cantar o tirar: no se pisan ni se apilan los cantos
+  var ir = function () {
+    var P = window.Personajes, habla = voz && P && P.ocupado && P.ocupado();
+    if (habla && Date.now() - t0 < 9000) { quieto = 0; self._later(ir, 120); return; }
+    if (voz && quieto < 2 && Date.now() - t0 < 9000) { quieto++; self._later(ir, 120); return; }   // un respiro después de que termina de hablar
+    self._hostIn(user, JSON.parse(copy));
+  };
+  this._later(ir, ms || 0);
+};
 LocalRoom.prototype.botSay = function (user, m) { var self = this; m = String(m || "").slice(0, 140); if (m) this._later(function () { self._emit("chat", user, m); }, 250 + Math.random() * 500); };
 LocalRoom.prototype.say = function (m) { m = String(m || "").slice(0, 140); if (m.trim()) this._emit("chat", this.me, m); };
 LocalRoom.prototype.startGame = function (opts) { this.state = "playing"; this.opts = opts || {}; this.seats = this.players.map(function (p) { return p.u; }); this._emit("start", this.opts, this.seats); };

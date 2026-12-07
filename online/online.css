@@ -1168,16 +1168,23 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 /* ═════════ Personajes (selector, bustos vivos) ═════════ */
 .pj-pick{margin:14px 0 4px}
 .pj-pick-t{margin:0 0 6px;font-weight:800;font-size:13px}
-.pj-row{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
-.pj-opt{flex:0 0 auto;width:78px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 4px 7px;border-radius:14px;border:2px solid var(--border-card);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(0,0,0,.04));cursor:pointer;color:inherit;font:inherit;transition:transform .18s cubic-bezier(.34,1.56,.64,1),border-color .15s,box-shadow .15s}
-.pj-opt svg{width:56px;height:65px;display:block;filter:drop-shadow(0 3px 3px rgba(0,0,0,.18))}
-.pj-opt span{font-size:11.5px;font-weight:800;line-height:1.15;text-align:center}
-.pj-opt small{font-size:10px;opacity:.7;line-height:1.1;text-align:center}
+.pj-row{position:relative;display:flex;gap:7px;overflow-x:auto;padding:3px 2px 8px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.pj-opt{flex:0 0 auto;width:104px;scroll-snap-align:start;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px 7px;border-radius:13px;border:2px solid var(--border-card);background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(0,0,0,.04));cursor:pointer;color:inherit;font:inherit;min-width:0;transition:transform .18s cubic-bezier(.34,1.56,.64,1),border-color .15s,box-shadow .15s}
+.pj-opt svg{width:46px;height:54px;display:block;filter:drop-shadow(0 3px 3px rgba(0,0,0,.18))}
+.pj-opt span{font-size:13.5px;font-weight:800;line-height:1.15;text-align:center}
+.pj-opt small{font-size:11.5px;font-weight:600;opacity:.85;line-height:1.2;text-align:center}
 .pj-opt:hover{transform:translateY(-2px)}
 .pj-opt.on{border-color:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.25);background:linear-gradient(180deg,rgba(245,158,11,.16),rgba(245,158,11,.04))}
 .pj-pick.riv .pj-opt.on{border-color:#dc2626;box-shadow:0 0 0 3px rgba(220,38,38,.22);background:linear-gradient(180deg,rgba(220,38,38,.14),rgba(220,38,38,.03))}
 .pj-opt:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
-.pj-lema{margin:2px 0 0;font-size:12px;color:var(--text-muted);min-height:2.6em}
+.pj-lema{display:flex;gap:12px;align-items:center;margin:4px 0 0;padding:10px 12px;border-radius:14px;border:1.5px solid var(--border-card);background:var(--bg-input)}
+.pj-ficha-c svg{width:62px;height:72px;display:block}
+.pj-ficha-t{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pj-ficha-t b{font-size:17px;line-height:1.1}
+.pj-org{font-size:12.5px;color:var(--text-muted)}
+.pj-chips{display:flex;flex-wrap:wrap;gap:5px}
+.pj-chip{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--tag-bg);color:var(--tag-color)}
+.pj-dice{font-size:12.5px;color:var(--text-muted);font-style:italic}
 .pj-voz{display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:4px;cursor:pointer}
 .on-lbpj{margin-top:14px}.on-lbpj[hidden]{display:none}
 .pj-mini{display:inline-flex;width:26px!important;height:26px!important;border-radius:50%;overflow:hidden;background:#fde68a;flex-shrink:0}
@@ -1392,3 +1399,47 @@ button.nv-c{cursor:pointer}button.nv-c:disabled{cursor:default}
 .tr-charla button:disabled{opacity:.45;cursor:not-allowed}
 @media (prefers-reduced-motion:reduce){.pj-vivo.sena svg,.tr-pienso,.pj-gesto{animation:none}}
 .tr-scene .tr-say{width:max-content;min-width:120px}
+/* ═══ Truco 2 contra 2 — mesa vista desde tu silla: compañero enfrente, un rival a cada lado (v22) ═══ */
+.tr-scene.n4 .tr-chars{z-index:auto}                                   /* los de los costados se sientan delante de la mesa */
+.tr-scene.n4 .tr-chars .pj-vivo.p-t{z-index:2}
+.tr-scene.n4 .tr-chars .pj-vivo.p-l,.tr-scene.n4 .tr-chars .pj-vivo.p-r{z-index:6;width:132px;top:auto;bottom:118px}
+.tr-scene.n4 .tr-chars .pj-vivo.p-l{left:-4px;right:auto;transform:rotate(7deg)}
+.tr-scene.n4 .tr-chars .pj-vivo.p-r{right:-4px;left:auto;transform:rotate(-7deg)}
+.tr-scene .tr-table.n4{margin:0 92px 12px;transform:perspective(1200px) rotateX(16deg);transform-origin:50% 100%;height:330px}
+.tr-scene .tr-table.n4 .tr-seat.p-l{left:10px;top:44%;align-items:flex-start}
+.tr-scene .tr-table.n4 .tr-seat.p-r{right:10px;top:44%;align-items:flex-end}
+.tr-scene .tr-table.n4 .tr-played.p-l{left:18%;top:36%}
+.tr-scene .tr-table.n4 .tr-played.p-r{right:18%;top:36%}
+.tr-scene .tr-table.n4 .tr-played.p-t{top:78px}
+@media (max-width:640px){
+ .tr-scene .tr-table.n4{margin:0 40px 10px;height:300px}
+ .tr-scene.n4 .tr-chars .pj-vivo.p-l,.tr-scene.n4 .tr-chars .pj-vivo.p-r{width:78px;bottom:120px}
+ .tr-scene .tr-table.n4 .tr-seat.p-l,.tr-scene .tr-table.n4 .tr-seat.p-r{top:40%}
+ .tr-scene .tr-table.n4 .tr-played.p-l{left:4%;top:56%}.tr-scene .tr-table.n4 .tr-played.p-r{right:4%;top:56%}
+}
+.tr-scene.n4 .tr-chars .pj-vivo.p-l,.tr-scene.n4 .tr-chars .pj-vivo.p-r{-webkit-mask-image:linear-gradient(#000 68%,transparent 98%);mask-image:linear-gradient(#000 68%,transparent 98%)}
+@media (max-width:640px){.tr-scene .tr-table.n4 .tr-seat.p-b .tr-who .nm{max-width:none}}
+@media (min-width:641px){.tr-scene .tr-table.n4 .tr-played.p-l{left:27%;top:30%}.tr-scene .tr-table.n4 .tr-played.p-r{right:27%;top:30%}}
+.tr-scene.n4 .pj-vivo.p-l .pj-gesto{left:4px;transform:none}.tr-scene.n4 .pj-vivo.p-r .pj-gesto{left:auto;right:4px;transform:none}
+.tr-scene.n4 .pj-vivo.p-r .pj-gesto{transform:scaleX(1)}
+/* la nube de lo que pensás sale al costado de tu nombre, sin tapar las cartas del medio */
+.tr-scene .tr-seat.p-b .tr-pienso{left:calc(100% + 22px);bottom:-6px;transform:none;animation-name:trPienso2}
+.tr-scene .tr-seat.p-b .tr-pienso::before{left:-14px;bottom:14px;margin-left:0}.tr-scene .tr-seat.p-b .tr-pienso::after{left:-26px;bottom:8px;margin-left:0}
+@keyframes trPienso2{0%{opacity:0;transform:translateX(-8px) scale(.85)}10%{opacity:1;transform:none}85%{opacity:1}100%{opacity:0}}
+@media (max-width:640px){.tr-scene .tr-seat.p-b .tr-pienso{left:50%;bottom:calc(100% + 14px);transform:translateX(-50%);animation-name:trPienso}
+ .tr-scene .tr-seat.p-b .tr-pienso::before{left:50%;bottom:-12px;margin-left:-8px}.tr-scene .tr-seat.p-b .tr-pienso::after{left:50%;bottom:-24px;margin-left:-4px}
+ .tr-scene .tr-table.n4 .tr-played.p-l,.tr-scene .tr-table.n4 .tr-played.p-r{top:63%}}
+.on-t-dif{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 12px;font-weight:800;font-size:13px}.on-t-dif small{font-weight:600;opacity:.7;width:100%}
+.on-t-dif .on-seg button:disabled{opacity:.4;cursor:not-allowed}
+/* Pelotazo: elegir estadio de Haxball (dibujito + nombre) */
+.on-opt.t-mapa{flex-direction:column;align-items:stretch}
+.on-mapas{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:6px}
+.on-mapa{display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 6px 6px;border-radius:11px;border:1.5px solid var(--border-input);background:var(--bg-input);color:var(--text-main);cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.on-mapa svg{width:100%;height:auto;aspect-ratio:2.1/1;border-radius:6px;display:block}
+.on-mapa b{font-size:13px;font-weight:700;line-height:1.1}
+.on-mapa-auto{display:flex;align-items:center;justify-content:center;width:100%;aspect-ratio:2.1/1;border-radius:6px;background:var(--tag-bg);font-size:22px}
+.on-mapa[aria-pressed="true"]{border-color:#3b82f6;background:var(--tag-bg);color:var(--tag-color);box-shadow:0 0 0 2px rgba(59,130,246,.25)}
+.on-mapa:hover{transform:translateY(-1px)}
+/* Truco: mientras alguien habla, se espera (no se puede cantar ni tirar encima) */
+.tr.tr-habla .tr-act .on-btn,.tr.tr-habla .tr-hand .tr-card{opacity:.5;pointer-events:none;filter:saturate(.6)}
+.tr.tr-habla .tr-act::before{content:"🗣️ Esperá que termine de hablar…";display:block;text-align:center;font-size:13px;font-weight:700;margin:0 0 6px;opacity:.85}

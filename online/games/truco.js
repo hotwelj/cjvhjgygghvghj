@@ -97,7 +97,7 @@ Mesa.prototype.avail = function (seat) {
       if (first) a.env = envNext([]);
       if (this.lvl < 4 && (this.lvl === 1 || this.can === t)) a.truco = this.lvl + 1;
     }
-  } else if (p.caller !== t) {
+  } else if (p.caller !== t && (p.resp == null || p.resp === seat)) {   // contesta uno solo: el que le toca (si te suben lo que cantaste, contestás vos)
     a.quiero = a.noquiero = true;
     if (p.type === "envido") a.env = envNext(p.chain);
     else { if (p.lvl < 4) a.truco = p.lvl + 1; if (first) a.env = envNext([]); }
@@ -118,15 +118,15 @@ Mesa.prototype.act = function (seat, a) {
     }
     case "envido": {
       if (av.env.indexOf(a.t) < 0) return { err: "no" };
-      if (p && p.type === "truco") { this.hold = p; this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat }; }
-      else if (p) { p.chain.push(a.t); p.caller = t; p.seat = seat; }
-      else this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat };
+      if (p && p.type === "truco") { this.hold = p; this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat, resp: p.seat }; }   // el envido lo contesta el que cantó el truco
+      else if (p) { var prev = p.seat; p.chain.push(a.t); p.caller = t; p.seat = seat; p.resp = prev; }      // si te suben el envido, contestás vos
+      else this.pend = { type: "envido", chain: [a.t], caller: t, seat: seat, resp: (seat + 1) % this.n };
       this.say(seat, "¡" + ENV[a.t] + "!"); this.note("@" + seat + ": " + ENV[a.t]); return { ok: true };
     }
     case "truco": {
       if (!av.truco) return { err: "no" };
       if (p && p.type === "truco") { this.lvl = p.lvl; }             // "quiero y subo"
-      this.pend = { type: "truco", lvl: av.truco, caller: t, seat: seat };
+      this.pend = { type: "truco", lvl: av.truco, caller: t, seat: seat, resp: p && p.type === "truco" ? p.seat : (seat + 1) % this.n };   // el retruco lo contesta el que cantó truco
       this.say(seat, "¡" + TRUCO[av.truco] + "!"); this.note("@" + seat + ": " + TRUCO[av.truco]); return { ok: true };
     }
     case "quiero": {
@@ -195,7 +195,7 @@ Mesa.prototype.view = function (seat) {
   return {
     k: "s", n: this.n, target: this.target, flor: this.flor, score: this.score.slice(), mano: this.mano, turn: this.turn, phase: this.phase, hid: this.hid,
     lvl: this.lvl, can: this.can,
-    pend: p ? { type: p.type, chain: p.chain ? p.chain.slice() : null, lvl: p.lvl || 0, caller: p.caller, seat: p.seat } : null, hold: !!this.hold,
+    pend: p ? { type: p.type, chain: p.chain ? p.chain.slice() : null, lvl: p.lvl || 0, caller: p.caller, seat: p.seat, resp: p.resp == null ? -1 : p.resp } : null, hold: !!this.hold,
     cur: (this.cur || []).map(function (x) { return { s: x.s, c: x.c }; }),
     tricks: (this.tricks || []).map(function (t) { return { w: t.w, cards: t.cards.map(function (x) { return { s: x.s, c: x.c }; }) }; }),
     res: (this.res || []).slice(), counts: (this.hands || []).map(function (h) { return h.length; }),
@@ -513,7 +513,7 @@ Bot.prototype.recv = function (d) {
     if (this.n === 4) this.hacerSenas(d.hand); }
   this.leerSenas(d); this.leerCharla(d);
   var av = d.av, p = d.pend, me = this.me, n = this.n, t = this.team, self = this, T = this.T;
-  var mustAnswer = p && p.caller !== t && (p.seat + 1) % n === me;  // contesta el de la derecha del que cantó
+  var mustAnswer = p && p.caller !== t && (p.resp != null && p.resp >= 0 ? p.resp === me : (p.seat + 1) % n === me);  // contesta el que le toca: el de la derecha, o el que cantó lo que le subieron
   var myTurn = !p && d.turn === me && av.play;
   if (!mustAnswer && !myTurn) return;
   var key = JSON.stringify([d.hid, d.res, d.cur.length, p, d.lvl, d.hand.length, d.hold, av, d.score]); if (key === this.key) return; this.key = key;
@@ -606,6 +606,9 @@ function View(root, api) {
   var el = api.el, self = this, n = api.seats.length; this.api = api; this.n = n; this.last = null; this.seatsEl = []; this.timers = [];
   this.mySeat = api.seats.indexOf(api.me); this.ov = null; this.seenHid = 0;
   var w = el("div", "g-wrap tr"); w.style.position = "relative";
+  // mientras alguien está hablando no se puede cantar ni tirar: primero se escucha, después se juega (así no se apilan los cantos)
+  this.w = w; this.hablaOn = false;
+  this.vozIv = setInterval(function () { var o = !!(PJ && PJ.ocupado && PJ.ocupado()); if (o !== self.hablaOn) { self.hablaOn = o; w.classList.toggle("tr-habla", o); } }, 120);
   this.score = el("div", "tr-score"); this.rows = [0, 1].map(function (t) {
     var r = el("div", "tr-sc"), lab = el("div", "tr-lab"), bar = el("div", "tr-bar"), fill = el("i"), val = el("b", "tr-val", "0");
     bar.appendChild(fill); r.appendChild(lab); r.appendChild(bar); r.appendChild(val); self.score.appendChild(r); return { r: r, lab: lab, fill: fill, val: val };
@@ -634,7 +637,7 @@ function View(root, api) {
     SENAS.forEach(function (x) { var b = el("button", "on-btn ghost small", x[3] + " " + x[1]); b.type = "button"; b.title = x[2]; b.onclick = function () { api.act({ k: "sena", s: x[0] }); api.toast("Le hiciste la seña: " + x[2].toLowerCase() + " (" + x[1].toLowerCase() + ")"); sd.open = false; }; sr.appendChild(b); });
     this.senaBox = sd;
     var cd = el("details", "tr-senas tr-charla"), cs = el("summary", null, "🗣️ Hablale a tu compañero"), cr = el("div", "tr-srow"); cd.appendChild(cs); cd.appendChild(cr); this.charBtns = {};
-    [["q_tanto", "¿Tenés tanto?"], ["q_truco", "¿Tenés para el truco?"], ["c_canta", "¡Cantá!"], ["c_calla", "Quedate callado"], ["c_alta", "Tirá la alta"], ["c_baja", "Tirá la baja"], ["c_veni", "Vení, vení"], ["c_entendes", "¿Entendés?"]].forEach(function (x) {
+    [["q_tanto", "¿Tenés tanto?"], ["q_truco", "¿Cómo venís de cartas?"], ["c_canta", "¡Cantá!"], ["c_calla", "Quedate callado"], ["c_alta", "Tirá la alta"], ["c_baja", "Tirá la baja"], ["c_veni", "Vení, vení"], ["c_entendes", "¿Entendés?"]].forEach(function (x) {
       var b = el("button", "on-btn ghost small", x[1]); b.type = "button"; b.onclick = function () { api.act({ k: "chat", m: x[0] }); }; cr.appendChild(b); self.charBtns[x[0]] = b; });
     this.charlaBox = cd;
   }
@@ -654,17 +657,42 @@ View.prototype.tname = function (t, long) {
 View.prototype.pjOf = function (seat) { var d = this.last; return d && d.pj ? d.pj[seat] : null; };
 /* las compus se llaman como su personaje; las personas, con su usuario */
 View.prototype.nm = function (seat) { var u = this.api.seats[seat], id = this.pjOf(seat), P = PJ && id && PJ.get(id); return /^compu\d*$/.test(u || "") && P ? P.nombre : "@" + u; };
-/* el personaje dice algo: globo, boca que se mueve y voz propia */
-View.prototype.decir = function (seat, t, cara) {
-  this.bubble(seat, t); var v = this.vivos[seat];
-  if (v) { v.decir(t, true); if (cara) v.cara(cara, 2200); }
-  else if (PJ && this.pjOf(seat)) PJ.hablar(this.pjOf(seat), t);
+/* el personaje dice algo: globo, boca que se mueve y voz propia.
+   Orden: se habla de a uno. El globo aparece recién cuando ese personaje empieza a hablar y se va cuando termina,
+   y en la mesa hay un solo globo a la vez (antes, en el 2 contra 2 se juntaban todos y no se leía nada).
+   nivel: "keep" = canto/tantos (va en orden, nunca se pierde), true = charla con el compañero (pasa adelante), nada = charla de mesa (se descarta si hay algo más importante).
+   mostrar: el texto del globo, si es distinto de lo que se dice (ej. el número del envido) */
+View.prototype.decir = function (seat, t, cara, nivel, mostrar) {
+  var self = this, v = this.vivos[seat], id = this.pjOf(seat), txt = mostrar || t, b = null;
+  if (!nivel && this.n === 4 && PJ && PJ.ocupado && PJ.ocupado()) return;            // en el 2v2, la charla de relleno no se mete si alguien está hablando
+  var start = function () { b = self.globo(seat, txt); if (v && cara) v.cara(cara, 2200); };
+  var end = function () { var bb = b; self.later(function () { if (bb && bb.parentNode) bb.remove(); }, 650); };
+  if (PJ && PJ.conVoz && PJ.conVoz() && id) {
+    if (v) v.decir(t, true, nivel, start, end); else PJ.hablar(id, t, end, start, nivel);
+    return;
+  }
+  // sin voces: los globos igual salen de a uno, en fila, con tiempo para leerlos
+  this.bq = this.bq || []; this.bq.push({ seat: seat, t: txt, cara: cara, keep: !!nivel }); if (!nivel && this.bq.length > 2) this.bq = this.bq.filter(function (x, i) { return x.keep || i === self.bq.length - 1; });
+  if (!this.bqOn) this.bqNext();
+};
+View.prototype.bqNext = function () {
+  var self = this, x = (this.bq || []).shift(); if (!x) { this.bqOn = false; return; } this.bqOn = true;
+  var bb = this.globo(x.seat, x.t), v = this.vivos[x.seat]; if (v) { v.decir(x.t, false); if (x.cara) v.cara(x.cara, 2200); }
+  var ms = Math.max(1100, Math.min(2600, 700 + x.t.length * 45));
+  this.later(function () { if (bb && bb.parentNode) bb.remove(); self.bqNext(); }, ms);
+};
+/* un solo globo en la mesa: el nuevo saca a los otros */
+View.prototype.globo = function (seat, t) {
+  var s = this.seatsEl[seat]; if (!s) return null;
+  this.seatsEl.forEach(function (o) { if (o && o.bub) o.bub.innerHTML = ""; });
+  var b = this.api.el("div", "tr-say", t); s.bub.appendChild(b);
+  this.later(function () { if (b.parentNode) b.remove(); }, 9000);                 // por las dudas, nunca queda colgado
+  return b;
 };
 /* cada personaje dice sus tantos del envido en voz alta (con su voz grabada), uno después del otro */
 View.prototype.tantos = function (seat, v) {
-  var id = this.pjOf(seat); if (!PJ || !id || !PJ.tantos) return;
-  var t = PJ.tantos(id, v), vv = this.vivos[seat]; if (!t) return;
-  if (vv) vv.decir(t, true); else PJ.hablar(id, t);
+  var id = this.pjOf(seat), t = PJ && id && PJ.tantos ? PJ.tantos(id, v) : null, txt = v === "buenas" ? "Son buenas" : String(v);
+  this.decir(seat, t || txt, null, "keep", txt);
 };
 View.prototype.syncPj = function (d) {
   if (!PJ) return; var self = this, api = this.api, me = this.mySeat;
@@ -701,14 +729,13 @@ View.prototype.pensar = function (tipo, s, seat) {
 /* charla con el compañero: el que habla lo dice con su voz y aparece en su globo */
 View.prototype.verCharla = function (d) {
   var self = this, api = this.api; this.charlaVis = this.charlaVis || {};
-  if (this.charBtns) { var p = d.pend, riv = p && p.caller !== this.myTeam; this.charBtns.q_tanto.disabled = !(riv && p.type === "envido"); this.charBtns.q_truco.disabled = !(riv && p.type === "truco");
-    this.charBtns.q_tanto.title = this.charBtns.q_tanto.disabled ? "Se pregunta cuando el otro equipo canta envido" : ""; this.charBtns.q_truco.title = this.charBtns.q_truco.disabled ? "Se pregunta cuando el otro equipo canta truco" : ""; }
+  if (this.charBtns) { this.charBtns.q_tanto.disabled = false; this.charBtns.q_truco.disabled = false; this.charBtns.q_tanto.title = "Preguntale si tiene tanto para el envido"; this.charBtns.q_truco.title = "Preguntale cómo viene de cartas (si conviene cantar)"; }
   (d.charla || []).forEach(function (x) {
     if (self.charlaVis[x.n]) return; self.charlaVis[x.n] = 1;
     var id = self.pjOf(x.seat) || (PJ && x.seat === self.mySeat ? PJ.mio(api.me) : null); if (!PJ || !id) return;
     var t = x.m === "a_tanto" ? PJ.tantos(id, x.v) : PJ.charla(id, x.m); if (!t) return;
-    self.bubble(x.seat, "🤫 " + t); var vv = self.vivos[x.seat];
-    if (vv) vv.decir(t, true, true); else PJ.hablar(id, t, null, null, true);     // la charla con el compañero pasa adelante de la charla de mesa
+    if (!self.pjOf(x.seat) && self.vivos[x.seat] == null) { self.bubble(x.seat, "🤫 " + t); PJ.hablar(id, t, null, null, true); return; }
+    self.decir(x.seat, t, null, true, "🤫 " + t);     // la charla con el compañero pasa adelante de la charla de mesa
   });
 };
 View.prototype.drawBoard = function (d) {
@@ -720,10 +747,7 @@ View.prototype.drawBoard = function (d) {
     (d.target > 15 ? '<path d="M18 118 H202" stroke="rgba(255,255,255,.3)" stroke-dasharray="4 5"/><text x="62" y="138" text-anchor="middle" class="sm">' + (a > half ? "buenas " + (a - half) : "malas") + '</text><text x="158" y="138" text-anchor="middle" class="sm">' + (b > half ? "buenas " + (b - half) : "malas") + '</text>' : "") + '</svg>';
 };
 View.prototype.later = function (fn, ms) { var self = this, id = setTimeout(function () { var i = self.timers.indexOf(id); if (i > -1) self.timers.splice(i, 1); fn(); }, ms); this.timers.push(id); };
-View.prototype.bubble = function (seat, t) {
-  var s = this.seatsEl[seat]; if (!s) return; var b = this.api.el("div", "tr-say", t); s.bub.innerHTML = ""; s.bub.appendChild(b);
-  this.later(function () { if (b.parentNode) b.remove(); }, 2300);
-};
+View.prototype.bubble = function (seat, t) { var b = this.globo(seat, t); this.later(function () { if (b && b.parentNode) b.remove(); }, 2300); };
 View.prototype.showBanner = function (lines, ms) {
   var el = this.api.el, b = this.banner; b.innerHTML = ""; lines.forEach(function (l) { b.appendChild(el("div", l.c || "", l.t)); }); b.classList.remove("on-hidden");
   b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";
@@ -826,11 +850,11 @@ View.prototype.events = function (d, first) {
     if (e.k === "deal") { api.sfx("deal"); self.banner.classList.add("on-hidden"); }
     else if (e.k === "say") { var big = /Truco|Retruco|Vale/.test(e.t); api.sfx(big ? "bell" : "click");
       var ck = cantoKey(e.t), id = self.pjOf(e.seat), fr = PJ && id && ck ? PJ.frase(id, ck) : null;
-      self.decir(e.seat, fr || e.t, ck === "noquiero" || ck === "mazo" ? "enojado" : big || ck === "falta" ? "pensando" : ck === "quiero" ? "feliz" : null); }
+      self.decir(e.seat, fr || e.t, ck === "noquiero" || ck === "mazo" ? "enojado" : big || ck === "falta" ? "pensando" : ck === "quiero" ? "feliz" : null, "keep"); }
     else if (e.k === "dicho") self.decir(e.seat, e.t, /tomá|vamos|gan|eso|así|bien\./i.test(e.t) ? "feliz" : null);
     else if (e.k === "card") api.sfx("place");
     else if (e.k === "env") {
-      e.rows.forEach(function (r, j) { self.later(function () { self.bubble(r.seat, r.buenas ? "Son buenas" : String(r.v)); api.sfx("tick"); self.tantos(r.seat, r.buenas ? "buenas" : r.v); }, 500 + j * 800); });
+      e.rows.forEach(function (r, j) { self.later(function () { api.sfx("tick"); self.tantos(r.seat, r.buenas ? "buenas" : r.v); }, 300 + j * 60); });   // en orden: cada uno dice lo suyo cuando termina el anterior
       self.later(function () { self.showBanner([{ c: "big", t: self.wonTxt(e.w, "el envido") }, { t: "+" + e.pts + (e.pts === 1 ? " punto" : " puntos") }], 3200); }, 500 + e.rows.length * 800);
     }
     else if (e.k === "envno") self.showBanner([{ c: "big", t: "Envido no querido" }, { t: "+" + e.pts + " para " + self.tname(e.w) }], 2600);
@@ -842,7 +866,7 @@ function btn(el, label, cls, fn, aria) { var b = el("button", "on-btn " + (cls |
 View.prototype.renderActions = function (d) {
   var api = this.api, el = api.el, self = this, a = d.av, box = this.act, p = d.pend; box.innerHTML = "";
   if (d.phase !== "play" || d.paused) return;
-  function send(x) { return function () { api.act({ k: "a", a: x }); }; }
+  function send(x) { return function () { if (self.hablaOn) return; api.act({ k: "a", a: x }); }; }
   var row = el("div", "tr-row");
   if (p && (a.quiero || a.env.length || a.truco)) {
     var who = this.nm(p.seat), what = p.type === "envido" ? p.chain.map(function (c) { return C.ENV[c]; }).join(" + ") : C.TRUCO[p.lvl];
@@ -852,7 +876,7 @@ View.prototype.renderActions = function (d) {
     a.env.forEach(function (t) { row.appendChild(btn(el, C.ENV[t], "ghost", send({ k: "envido", t: t }))); });
     if (a.truco) row.appendChild(btn(el, "¡" + C.TRUCO[a.truco] + "!", "gold", send({ k: "truco" }), "Subir a " + C.TRUCO[a.truco]));
   } else if (p) {
-    box.appendChild(el("div", "tr-ask wait", this.nm(p.seat) + " cantó ¡" + (p.type === "envido" ? p.chain.map(function (c) { return C.ENV[c]; }).join(" + ") : C.TRUCO[p.lvl]) + "!  Esperando respuesta…"));
+    box.appendChild(el("div", "tr-ask wait", (p.caller !== this.myTeam && p.resp >= 0 && p.resp !== this.mySeat ? "Contesta " + this.nm(p.resp) + " · " : "") + this.nm(p.seat) + " cantó ¡" + (p.type === "envido" ? p.chain.map(function (c) { return C.ENV[c]; }).join(" + ") : C.TRUCO[p.lvl]) + "!  Esperando respuesta…"));
   } else if (a.play) {
     if (a.truco) row.appendChild(btn(el, "¡" + C.TRUCO[a.truco] + "!", "gold", send({ k: "truco" })));
     a.env.forEach(function (t) { row.appendChild(btn(el, C.ENV[t], "ghost", send({ k: "envido", t: t }))); });
@@ -869,7 +893,7 @@ View.prototype.renderHand = function (d) {
   var key = d.hand.join(",") + "|" + can; if (this.hkey === key) return; this.hkey = key; h.innerHTML = "";
   d.hand.forEach(function (c) {
     var b = el("button", "tr-card"); b.type = "button"; b.innerHTML = cardSvg(c); b.setAttribute("aria-label", cname(c) + (can ? ", jugar" : ""));
-    b.disabled = !can; b.onclick = function () { b.disabled = true; api.act({ k: "a", a: { k: "play", c: c } }); }; h.appendChild(b);
+    b.disabled = !can; b.onclick = function () { if (self.hablaOn) return; b.disabled = true; api.act({ k: "a", a: { k: "play", c: c } }); }; h.appendChild(b);
   });
 };
 View.prototype.renderTable = function (d) {
@@ -947,6 +971,6 @@ View.prototype.final = function (d) {
   else row.appendChild(el("p", null, "Esperando al host…"));
   b.appendChild(row); ov.appendChild(b); this.w.appendChild(ov); this.ov = ov; var f = b.querySelector("button"); if (f) f.focus();
 };
-View.prototype.destroy = function () { this.vivos.forEach(function (v) { if (v) v.kill(); }); if (PJ) PJ.callar(); this.timers.forEach(clearTimeout); this.timers = []; if (this.mwin) this.mwin.remove(); document.body.classList.remove("trm-left", "trm-right"); window.removeEventListener("resize", this.onResize); document.removeEventListener("keydown", this.onEsc); };
-window.OnlineGames.register("truco", { Host: Host, View: View, Bot: window.__trucoBot });
+View.prototype.destroy = function () { clearInterval(this.vozIv); this.vivos.forEach(function (v) { if (v) v.kill(); }); if (PJ) PJ.callar(); this.timers.forEach(clearTimeout); this.timers = []; if (this.mwin) this.mwin.remove(); document.body.classList.remove("trm-left", "trm-right"); window.removeEventListener("resize", this.onResize); document.removeEventListener("keydown", this.onEsc); };
+window.OnlineGames.register("truco", { Host: Host, View: View, Bot: window.__trucoBot, esperaVoz: true });
 })();
